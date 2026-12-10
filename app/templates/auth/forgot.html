@@ -1,0 +1,28 @@
+{% extends 'layouts/auth.html' %}
+{% import 'macros/ui.html' as ui %}
+{% block title %}Password Recovery{% endblock %}
+
+{% block panel %}
+<a class="row small muted" href="{{ url_for('auth.login') }}">{{ ui.icon('chevron-left', 14) }} Back to sign in</a>
+<h1 class="auth__title mt-8">Recover your account</h1>
+<p class="auth__sub">Enter your Gmail address and we will send a single-use recovery link.</p>
+
+<form data-api-form="/api/auth/forgot" data-success="Recovery request sent." data-reload="0" novalidate id="forgot-form">
+  <div class="field" data-field="email">
+    <label class="label" for="email">Gmail address</label>
+    <input class="input" id="email" name="email" type="email" autocomplete="email" placeholder="name@gmail.com" required>
+    <span class="error-text" data-error-for="email"></span>
+  </div>
+  <button class="btn btn--primary btn--block" type="submit">{{ ui.icon('mail', 16) }} Send recovery link</button>
+</form>
+
+<div class="form-alert form-alert--info mt-16" data-forgot-note hidden></div>
+
+<p class="auth__legal mt-16">
+  For privacy, the same message is shown whether or not an account exists.
+  {% if auth_mode != 'supabase' %}
+  <br>Offline demo mode has no mail service: the recovery link is written to the server log and to
+  <span class="mono">instance/recovery_links.txt</span>.
+  {% endif %}
+</p>
+{% endblock %}

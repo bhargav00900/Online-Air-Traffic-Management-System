@@ -1,0 +1,97 @@
+{% extends 'layouts/base.html' %}
+{% import 'macros/ui.html' as ui %}
+{% block title %}User Management{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <div class="page__eyebrow">Administration</div>
+      <h1 class="page__title">User management</h1>
+      <p class="page__sub">
+        Administrators can change roles and disable accounts. New registrations always start as
+        ATC Controllers; elevated access is granted only here, with server-side checks.
+      </p>
+    </div>
+    <div class="page__actions">
+      <span class="badge-soft">{{ summaries.admins }} administrators</span>
+      <span class="badge-soft">{{ summaries.controllers }} controllers</span>
+    </div>
+  </div>
+
+  <section class="grid grid--kpi">
+    {{ ui.kpi('Accounts', summaries.total, 'Registered users', 'users') }}
+    {{ ui.kpi('Administrators', summaries.admins, 'Full access', 'shield', 'warn') }}
+    {{ ui.kpi('Controllers', summaries.controllers, 'Operational access', 'user', 'ok') }}
+    {{ ui.kpi('Disabled', summaries.inactive, 'Sign-in blocked', 'lock', 'danger') }}
+  </section>
+
+  <section class="card">
+    <div class="card__head">
+      <h2 class="card__title">{{ ui.icon('users', 16) }} Accounts</h2>
+      <span class="card__hint">Role changes are audited</span>
+    </div>
+    <div class="card__body--flush table-wrap">
+      <table class="table table--compact">
+        <thead>
+          <tr><th>User</th><th>Email</th><th>Role</th><th>State</th><th>Flights</th><th>Joined</th><th>Last sign-in</th><th class="text-right">Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for user in users %}
+            <tr data-row>
+              <td>
+                <div class="row gap-6">
+                  <span class="avatar avatar--sm">{{ user.full_name|initials }}</span>
+                  <div>
+                    <div class="strong">{{ user.full_name }}</div>
+                    <div class="tiny muted mono">{{ user.username }}</div>
+                  </div>
+                </div>
+              </td>
+              <td class="small">{{ user.email }}</td>
+              <td>
+                <select class="select select--sm" data-user-role-url="{{ url_for('admin.api_update', user_id=user.id) }}"
+                        data-current="{{ user.role }}" {{ 'disabled' if user.id == me.id }}>
+                  <option value="controller" {{ 'selected' if user.role == 'controller' }}>ATC Controller</option>
+                  <option value="admin" {{ 'selected' if user.role == 'admin' }}>Administrator</option>
+                </select>
+              </td>
+              <td>
+                <span class="pill {{ 'pill--available' if user.is_active else 'pill--closed' }}">
+                  {{ 'Active' if user.is_active else 'Disabled' }}
+                </span>
+              </td>
+              <td class="mono">{{ flight_counts.get(user.id, 0) }}</td>
+              <td class="small mono nowrap">{{ user.created_at|dt }}</td>
+              <td class="small mono nowrap">{{ user.last_login_at|dt }}</td>
+              <td>
+                <div class="table__actions">
+                  <button class="btn btn--sm btn--ghost" type="button"
+                          data-api-action="/api/users/{{ user.id }}" data-method="PATCH"
+                          data-payload='{"is_active": {{ 'false' if user.is_active else 'true' }}}'
+                          data-success="Account updated." {{ 'disabled' if user.id == me.id }}>
+                    {{ 'Disable' if user.is_active else 'Enable' }}
+                  </button>
+                  <button class="btn btn--icon btn--danger" type="button" title="Delete account"
+                          data-api-action="/api/users/{{ user.id }}" data-method="DELETE"
+                          data-confirm="Delete account {{ user.username }}? Prefer disabling when records exist."
+                          {{ 'disabled' if user.id == me.id or user.role == 'admin' }}>{{ ui.icon('trash', 14) }}</button>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <p class="small muted">
+    Role and state changes are recorded in the activity log. The backend rejects role changes that would
+    leave the system without an administrator.
+  </p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/users.js') }}"></script>
+{% endblock %}

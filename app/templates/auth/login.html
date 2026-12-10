@@ -1,0 +1,68 @@
+{% extends 'layouts/auth.html' %}
+{% import 'macros/ui.html' as ui %}
+{% block title %}Airport Authority Login{% endblock %}
+
+{% block panel %}
+<div class="page__eyebrow">Airport Authority Access</div>
+<h1 class="auth__title">ATC Controller Login</h1>
+<p class="auth__sub">Sign in to the simulated command centre.</p>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, text in messages %}
+    <div class="form-alert {{ 'form-alert--ok' if category == 'success' else '' }} mt-16" role="alert">
+      {{ ui.icon('info', 16) }}<span>{{ text }}</span>
+    </div>
+  {% endfor %}
+{% endwith %}
+{% if message %}
+  <div class="form-alert form-alert--info mt-16" role="status">{{ ui.icon('info', 16) }}<span>{{ message }}</span></div>
+{% endif %}
+
+<form data-api-form="/api/auth/login" data-success="Signed in." data-reload="0" novalidate
+      action="{{ url_for('auth.login_form') }}" method="post">
+  <input type="hidden" name="next" value="{{ next_url }}">
+
+  <div class="field" data-field="identifier">
+    <label class="label" for="identifier">Username or Gmail address</label>
+    <div class="input-group">
+      <input class="input" id="identifier" name="identifier" type="text" autocomplete="username"
+             placeholder="controller01" required>
+    </div>
+    <span class="error-text" data-error-for="identifier"></span>
+  </div>
+
+  <div class="field" data-field="password">
+    <div class="row row--between">
+      <label class="label" for="password">Password</label>
+      <a class="small text-accent" href="{{ url_for('auth.forgot') }}">Forgot password?</a>
+    </div>
+    <div class="input-group">
+      <input class="input" id="password" name="password" type="password" autocomplete="current-password"
+             placeholder="Enter your password" required>
+      <button class="input-group__btn" type="button" data-toggle-password="password" aria-label="Show password">
+        {{ ui.icon('eye', 17) }}
+      </button>
+    </div>
+    <span class="error-text" data-error-for="password"></span>
+  </div>
+
+  <label class="checkbox">
+    <input type="checkbox" name="remember" value="on"> Keep me signed in for 30 days
+  </label>
+
+  <button class="btn btn--primary btn--block" type="submit">{{ ui.icon('lock', 16) }} Sign in securely</button>
+</form>
+
+<div class="mt-16">
+  <div class="form-alert" data-login-error hidden></div>
+</div>
+
+<p class="auth__switch">Don't have an account? <a href="{{ url_for('auth.register') }}">Create a new account</a></p>
+
+<div class="divider"></div>
+<p class="auth__legal">
+  Demo accounts for the educational build: <span class="mono">admin01</span> / <span class="mono">Oatms2026!</span>
+  (administrator) and <span class="mono">ctrl2026</span> / <span class="mono">Oatms2026!</span> (controller).
+  {% if auth_mode == 'supabase' %}Passwords are handled by Supabase Auth{% else %}Offline demo mode: secure local password hashing{% endif %}.
+</p>
+{% endblock %}

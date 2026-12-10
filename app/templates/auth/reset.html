@@ -1,0 +1,45 @@
+{% extends 'layouts/auth.html' %}
+{% import 'macros/ui.html' as ui %}
+{% block title %}Set a New Password{% endblock %}
+
+{% block panel %}
+<a class="row small muted" href="{{ url_for('auth.login') }}">{{ ui.icon('chevron-left', 14) }} Back to sign in</a>
+<h1 class="auth__title mt-8">Set a new password</h1>
+<p class="auth__sub">Choose a strong password. Existing passwords are never displayed.</p>
+
+<form data-api-form="/api/auth/reset" data-success="Password updated." data-reload="0" novalidate
+      id="reset-form" data-token="{{ token }}">
+  <input type="hidden" name="token" value="{{ token }}">
+  <input type="hidden" name="access_token" value="">
+
+  <div class="field" data-field="password">
+    <label class="label" for="password">New password</label>
+    <div class="input-group">
+      <input class="input" id="password" name="password" type="password" autocomplete="new-password"
+             placeholder="At least 8 characters" data-strength-source required>
+      <button class="input-group__btn" type="button" data-toggle-password="password" aria-label="Show password">
+        {{ ui.icon('eye', 17) }}
+      </button>
+    </div>
+    <div class="strength" data-strength aria-hidden="true">
+      <span class="strength__bar"></span><span class="strength__bar"></span>
+      <span class="strength__bar"></span><span class="strength__bar"></span>
+    </div>
+    <span class="error-text" data-error-for="password"></span>
+  </div>
+
+  <div class="field" data-field="confirm_password">
+    <label class="label" for="confirm_password">Confirm new password</label>
+    <input class="input" id="confirm_password" name="confirm_password" type="password"
+           autocomplete="new-password" placeholder="Repeat the password" data-confirm-source required>
+    <span class="error-text" data-error-for="confirm_password"></span>
+  </div>
+
+  <button class="btn btn--primary btn--block" type="submit">{{ ui.icon('shield', 16) }} Update password</button>
+</form>
+
+<p class="auth__legal mt-16">
+  If your recovery link is older than one hour, request a new link from the
+  <a class="text-accent" href="{{ url_for('auth.forgot') }}">recovery page</a>.
+</p>
+{% endblock %}

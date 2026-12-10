@@ -1,0 +1,71 @@
+{% extends 'layouts/auth.html' %}
+{% import 'macros/ui.html' as ui %}
+{% block title %}Create New Account{% endblock %}
+
+{% block panel %}
+<div class="page__eyebrow">New Account</div>
+<h1 class="auth__title">Create New Account</h1>
+<p class="auth__sub">New accounts receive the restricted ATC Controller role. An administrator can elevate access later.</p>
+
+<form data-api-form="/api/auth/register" data-success="Account created." data-reload="0" novalidate id="register-form">
+  <div class="field" data-field="full_name">
+    <label class="label" for="full_name">Full name</label>
+    <input class="input" id="full_name" name="full_name" type="text" autocomplete="name"
+           placeholder="Aarav Sharma" required>
+    <span class="error-text" data-error-for="full_name"></span>
+  </div>
+
+  <div class="field" data-field="username">
+    <label class="label" for="username">Username</label>
+    <input class="input" id="username" name="username" type="text" autocomplete="username"
+           placeholder="controller07" maxlength="24" data-validate-username required>
+    <span class="help">4–24 characters, at least one letter and one number. No spaces.</span>
+    <span class="error-text" data-error-for="username"></span>
+  </div>
+
+  <div class="field" data-field="email">
+    <label class="label" for="email">Gmail address</label>
+    <input class="input" id="email" name="email" type="email" autocomplete="email"
+           placeholder="name@gmail.com" data-validate-email required>
+    <span class="help">Only @gmail.com addresses are accepted.</span>
+    <span class="error-text" data-error-for="email"></span>
+  </div>
+
+  <div class="field" data-field="password">
+    <label class="label" for="password">Password</label>
+    <div class="input-group">
+      <input class="input" id="password" name="password" type="password" autocomplete="new-password"
+             placeholder="At least 8 characters" data-strength-source required>
+      <button class="input-group__btn" type="button" data-toggle-password="password" aria-label="Show password">
+        {{ ui.icon('eye', 17) }}
+      </button>
+    </div>
+    <div class="strength" data-strength aria-hidden="true">
+      <span class="strength__bar"></span><span class="strength__bar"></span>
+      <span class="strength__bar"></span><span class="strength__bar"></span>
+    </div>
+    <span class="help" data-strength-label>Use at least 8 characters with letters, numbers and a symbol.</span>
+    <span class="error-text" data-error-for="password"></span>
+  </div>
+
+  <div class="field" data-field="confirm_password">
+    <label class="label" for="confirm_password">Confirm password</label>
+    <div class="input-group">
+      <input class="input" id="confirm_password" name="confirm_password" type="password"
+             autocomplete="new-password" placeholder="Repeat your password" data-confirm-source required>
+      <button class="input-group__btn" type="button" data-toggle-password="confirm_password" aria-label="Show password">
+        {{ ui.icon('eye', 17) }}
+      </button>
+    </div>
+    <span class="error-text" data-error-for="confirm_password"></span>
+  </div>
+
+  <button class="btn btn--primary btn--block" type="submit">{{ ui.icon('user', 16) }} Create account</button>
+</form>
+
+<p class="auth__switch">Already have an account? <a href="{{ url_for('auth.login') }}">Sign in</a></p>
+<p class="auth__legal">
+  Registration data is used only for this educational simulation. Administrator rights cannot be
+  self-assigned during registration.
+</p>
+{% endblock %}

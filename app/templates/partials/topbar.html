@@ -1,0 +1,75 @@
+{% import 'macros/ui.html' as ui %}
+<header class="topbar">
+  <button class="icon-btn" type="button" data-nav-toggle aria-label="Open navigation menu">{{ ui.icon('menu', 18) }}</button>
+  <button class="icon-btn" type="button" data-collapse-toggle aria-label="Collapse sidebar" title="Collapse sidebar"
+          style="display:none">{{ ui.icon('chevron-left', 18) }}</button>
+
+  <div class="topbar__title">
+    <strong>Online Air Traffic Management System</strong>
+    <span>Educational simulation · All flights and advisories are fictional</span>
+  </div>
+
+  <div class="topbar__spacer"></div>
+
+  <div class="clock" role="group" aria-label="Current time">
+    <div class="clock__item">
+      <span class="clock__label">Local</span>
+      <span class="clock__value" data-clock="local">--:--:--</span>
+    </div>
+    <div class="clock__item">
+      <span class="clock__label">UTC</span>
+      <span class="clock__value" data-clock="utc">--:--:--</span>
+    </div>
+  </div>
+
+  <div class="dropdown" data-dropdown>
+    <button class="icon-btn" type="button" data-dropdown-trigger aria-label="Notifications" aria-expanded="false">
+      {{ ui.icon('bell', 18) }}
+      <span class="icon-btn__badge {{ 'hide' if not unread_alerts }}" data-notif-badge>{{ unread_alerts }}</span>
+    </button>
+    <div class="dropdown__panel" role="menu" style="min-width:320px">
+      <div class="dropdown__head row row--between">
+        <div>
+          <strong>Alerts</strong>
+          <span>Operational monitoring</span>
+        </div>
+        <a class="btn btn--sm btn--ghost" href="{{ url_for('alerts.index') }}">Open</a>
+      </div>
+      <div class="notif-list" data-notif-list>
+        <div class="dropdown__empty">Loading alerts…</div>
+      </div>
+    </div>
+  </div>
+
+  <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch colour theme" title="Switch theme">
+    <span class="theme-icon-sun">{{ ui.icon('sun', 18) }}</span>
+    <span class="theme-icon-moon">{{ ui.icon('moon', 18) }}</span>
+  </button>
+
+  <div class="dropdown" data-dropdown>
+    <button class="user-chip" type="button" data-dropdown-trigger aria-expanded="false">
+      <span class="avatar">{{ current_user.full_name|initials }}</span>
+      <span class="user-chip__meta">
+        <strong>{{ current_user.username }}</strong>
+        <span>{{ 'Administrator' if current_user.role == 'admin' else 'ATC Controller' }}</span>
+      </span>
+      {{ ui.icon('chevron-down', 14) }}
+    </button>
+    <div class="dropdown__panel" role="menu">
+      <div class="dropdown__head">
+        <strong>{{ current_user.full_name }}</strong>
+        <span>{{ current_user.email }}</span>
+      </div>
+      <a class="dropdown__item" href="{{ url_for('settings.index') }}" role="menuitem">{{ ui.icon('user', 15) }} Profile &amp; settings</a>
+      {% if current_user.role == 'admin' %}
+        <a class="dropdown__item" href="{{ url_for('admin.index') }}" role="menuitem">{{ ui.icon('users', 15) }} User management</a>
+      {% endif %}
+      <a class="dropdown__item" href="{{ url_for('reports.index') }}" role="menuitem">{{ ui.icon('report', 15) }} Flight reports</a>
+      <div class="dropdown__sep"></div>
+      <form method="post" action="{{ url_for('auth.logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="dropdown__item dropdown__item--danger" type="submit">{{ ui.icon('logout', 15) }} Sign out</button>
+      </form>
+    </div>
+  </div>
+</header>

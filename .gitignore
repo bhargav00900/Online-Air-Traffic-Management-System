@@ -1,0 +1,26 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Local databases and generated files
+instance/
+offline/instance/
+*.db
+*.pdf
+reports/
+
+# Tooling / OS
+.freebuff/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

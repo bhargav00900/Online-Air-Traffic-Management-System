@@ -1,0 +1,64 @@
+{% extends 'layouts/base.html' %}
+{% import 'macros/ui.html' as ui %}
+{% block title %}Activity Logs{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <div class="page__eyebrow">Audit trail</div>
+      <h1 class="page__title">Activity logs</h1>
+      <p class="page__sub">Every operational change is recorded with the actor, the action and a timestamp.</p>
+    </div>
+    <div class="page__actions">
+      <a class="btn btn--ghost" href="{{ url_for('reports.index') }}">{{ ui.icon('report', 16) }} Reports</a>
+    </div>
+  </div>
+
+  <section class="card">
+    <form class="toolbar" method="get">
+      <div class="search">
+        {{ ui.icon('search', 15) }}
+        <input class="input input--sm" type="search" name="q" value="{{ filters.q }}"
+               placeholder="Search actor, action or details" aria-label="Search activity">
+      </div>
+      <div class="toolbar__group">
+        <select class="select select--sm" name="entity" aria-label="Filter entity" onchange="this.form.submit()">
+          <option value="">All entities</option>
+          {% for entity in entities %}
+            <option value="{{ entity }}" {{ 'selected' if filters.entity == entity }}>{{ entity.replace('_', ' ')|title }}</option>
+          {% endfor %}
+        </select>
+        <button class="btn btn--sm" type="submit">{{ ui.icon('filter', 14) }} Apply</button>
+        <a class="btn btn--sm btn--ghost" href="{{ url_for('logs.index') }}">Reset</a>
+      </div>
+      <div class="toolbar__spacer"></div>
+      <span class="small muted">{{ total }} entries</span>
+    </form>
+
+    <div class="card__body--flush table-wrap">
+      <table class="table table--compact">
+        <thead><tr><th>Time (UTC)</th><th>Actor</th><th>Action</th><th>Entity</th><th>Details</th></tr></thead>
+        <tbody>
+          {% for entry in entries %}
+            <tr data-row>
+              <td class="mono small nowrap">{{ entry.created_at|dt }}</td>
+              <td class="small strong">{{ entry.actor_name }}</td>
+              <td><span class="badge-soft mono">{{ entry.action }}</span></td>
+              <td class="small">{{ entry.entity_type.replace('_', ' ')|title }}</td>
+              <td class="small muted">{{ entry.details or '—' }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="5">{{ ui.empty_state('No activity recorded', 'Actions will appear here as controllers work.', 'list') }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card__foot">
+      <span class="small muted">Page {{ page }} of {{ pages }}</span>
+      {{ ui.pagination(page, pages, 'logs.index', {'q': filters.q, 'entity': filters.entity}) }}
+    </div>
+  </section>
+</div>
+{% endblock %}

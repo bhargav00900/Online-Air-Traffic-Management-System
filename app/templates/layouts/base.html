@@ -1,0 +1,47 @@
+{% import 'macros/ui.html' as ui %}
+<!doctype html>
+<html lang="en" data-theme="dark" data-pref="{{ prefs.theme if prefs else '' }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Dashboard{% endblock %} · OATMS</title>
+  <meta name="description" content="OATMS - Online Air Traffic Management System. Educational aviation simulation.">
+  <link rel="icon" href="{{ url_for('static', filename='img/logo.svg') }}" type="image/svg+xml">
+  <script src="{{ url_for('static', filename='js/theme-boot.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body data-endpoint="{{ request.endpoint or '' }}"
+      data-csrf="{{ csrf_token() }}"
+      data-username="{{ current_user.username if current_user else '' }}">
+<a class="skip-link" href="#main-content">Skip to main content</a>
+
+<div class="app">
+  {% include 'partials/sidebar.html' %}
+  <div class="sidebar-scrim" data-nav-close aria-hidden="true"></div>
+  <div class="main">
+    {% include 'partials/topbar.html' %}
+    <main class="content" id="main-content" tabindex="-1">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+
+<div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="false"></div>
+
+<dialog class="modal" id="confirm-dialog" aria-labelledby="confirm-title">
+  <div class="modal__head">
+    <div>
+      <h2 class="modal__title" id="confirm-title">Please confirm</h2>
+      <p class="modal__sub" id="confirm-message">This action cannot be undone.</p>
+    </div>
+  </div>
+  <div class="modal__foot">
+    <button type="button" class="btn btn--ghost" data-confirm-cancel>Cancel</button>
+    <button type="button" class="btn btn--danger" data-confirm-accept>Confirm</button>
+  </div>
+</dialog>
+
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

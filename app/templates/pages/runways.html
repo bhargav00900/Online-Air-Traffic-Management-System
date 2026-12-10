@@ -1,0 +1,192 @@
+{% extends 'layouts/base.html' %}
+{% import 'macros/ui.html' as ui %}
+{% block title %}Runway Management{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/runways.js') }}"></script>
+{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <div class="page__eyebrow">Aerodrome</div>
+      <h1 class="page__title">Runway management</h1>
+      <p class="page__sub">
+        Allocate runways to simulated flights. The server checks for conflicting allocations within a
+        30-minute slot window and rejects unsafe combinations.
+      </p>
+    </div>
+    <div class="page__actions">
+      <button class="btn btn--primary" type="button" data-modal-open="runway-modal"
+              data-modal-title="New runway" data-modal-action="/api/runways" data-modal-method="POST"
+              data-fill='{"ident":"","length_m":3000,"width_m":45,"surface":"Asphalt","ils_equipped":"on","remarks":""}'>
+        {{ ui.icon('plus', 16) }} Add runway
+      </button>
+    </div>
+  </div>
+
+  <section class="grid grid--kpi">
+    {{ ui.kpi('Available', counts.available, 'Ready for allocation', 'runway', 'ok') }}
+    {{ ui.kpi('Occupied', counts.occupied, 'In use now', 'activity', 'warn') }}
+    {{ ui.kpi('Reserved', counts.reserved, 'Held for sequence', 'clock') }}
+    {{ ui.kpi('Maintenance', counts.maintenance, 'Not usable', 'settings', 'warn') }}
+    {{ ui.kpi('Closed', counts.closed, 'Out of service', 'x', 'danger') }}
+  </section>
+
+  <section class="grid grid--2">
+    {% for runway in runways %}
+      <div class="card">
+        <div class="card__head">
+          <div class="row gap-10">
+            <span class="runway-ident" style="font-size:15px">{{ runway.ident }}</span>
+            <div>
+              <div class="card__title">{{ runway.length_m }} m · {{ runway.width_m }} m wide</div>
+              <div class="card__hint">{{ runway.surface }}{% if runway.ils_equipped %} · ILS equipped{% endif %}</div>
+            </div>
+          </div>
+          {{ ui.runway_pill(runway.status) }}
+        </div>
+        <div class="card__body">
+          <div class="metric-row">
+            <div class="metric">
+              <div class="metric__label">Assigned flight</div>
+              <div class="metric__value mono" style="font-size:14px">{{ flight_numbers.get(runway.assigned_flight_id, '—') }}</div>
+            </div>
+            <div class="metric">
+              <div class="metric__label">Allocated at</div>
+              <div class="metric__value mono" style="font-size:12px">{{ runway.allocated_at|dt }}</div>
+            </div>
+          </div>
+
+          <form class="mt-12 row gap-6" data-api-form="/api/runways/{{ runway.id }}/allocate" data-success="Runway allocated.">
+            <select class="select select--sm" name="flight_id" aria-label="Flight to allocate" style="flex:1">
+              <option value="">Select flight…</option>
+              {% for flight in flights %}
+                <option value="{{ flight.id }}" {{ 'selected' if flight.id == runway.assigned_flight_id }}>
+                  {{ flight.flight_no }} · {{ flight.origin }}→{{ flight.destination }}
+                </option>
+              {% endfor %}
+            </select>
+            <button class="btn btn--sm btn--primary" type="submit">Allocate</button>
+          </form>
+
+          <div class="row gap-6 mt-8 row--wrap">
+            <button class="btn btn--sm btn--ghost" type="button"
+                    data-api-action="/api/runways/{{ runway.id }}/release" data-method="POST"
+                    data-confirm="Release runway {{ runway.ident }}?"
+                    {{ 'disabled' if not runway.assigned_flight_id }}>
+              {{ ui.icon('rotate', 14) }} Release
+            </button>
+            <select class="select select--sm" aria-label="Change runway status" style="max-width:170px"
+                    data-runway-status-url="{{ url_for('runways.api_update', runway_id=runway.id) }}"
+                    data-current="{{ runway.status }}">
+              <option value="">Set status…</option>
+              {% for key, label in RUNWAY_LABELS.items() %}
+                <option value="{{ key }}">{{ label }}</option>
+              {% endfor %}
+            </select>
+            <button class="btn btn--sm btn--ghost" type="button"
+                    data-modal-open="runway-modal" data-modal-title="Edit runway {{ runway.ident }}"
+                    data-modal-action="/api/runways/{{ runway.id }}" data-modal-method="PATCH"
+                    data-fill='{{ {"ident": runway.ident, "length_m": runway.length_m, "width_m": runway.width_m, "surface": runway.surface, "ils_equipped": "on" if runway.ils_equipped else "", "remarks": runway.remarks or ""}|tojson }}'>
+              {{ ui.icon('edit', 14) }} Edit
+            </button>
+            {% if current_user.role == 'admin' %}
+              <button class="btn btn--sm btn--danger" type="button"
+                      data-api-action="/api/runways/{{ runway.id }}" data-method="DELETE"
+                      data-confirm="Delete runway {{ runway.ident }} and its allocation history?">
+                {{ ui.icon('trash', 14) }}
+              </button>
+            {% endif %}
+          </div>
+
+          {% if runway.remarks %}
+            <p class="small muted mt-12">{{ runway.remarks }}</p>
+          {% endif %}
+        </div>
+      </div>
+    {% else %}
+      <div class="card"><div class="card__body">{{ ui.empty_state('No runways configured', 'Add a runway to start allocations.', 'runway') }}</div></div>
+    {% endfor %}
+  </section>
+
+  <section class="card">
+    <div class="card__head">
+      <h2 class="card__title">{{ ui.icon('list', 16) }} Allocation history</h2>
+      <span class="card__hint">Latest 25 allocation events</span>
+    </div>
+    <div class="card__body--flush table-wrap">
+      <table class="table table--compact">
+        <thead><tr><th>Runway</th><th>Flight</th><th>Allocated</th><th>Released</th><th>By</th><th>Status</th><th>Remarks</th></tr></thead>
+        <tbody>
+          {% for row in history %}
+            <tr>
+              <td class="mono strong">{{ row.runway_ident }}</td>
+              <td class="mono">{{ row.flight_no }}</td>
+              <td class="mono small">{{ row.allocated_at or '—' }}</td>
+              <td class="mono small">{{ row.released_at or '—' }}</td>
+              <td class="small">{{ row.allocated_by_name or '—' }}</td>
+              <td><span class="pill pill--{{ 'active' if row.status == 'active' else 'resolved' }}">{{ row.status|title }}</span></td>
+              <td class="small muted">{{ row.remarks or '—' }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="7">{{ ui.empty_state('No allocations recorded', 'Allocate a runway to a flight to build history.', 'runway') }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <p class="small muted">Simulation rules only. These checks are educational and are not certified aviation safety procedures.</p>
+</div>
+
+<dialog class="modal" id="runway-modal" aria-labelledby="runway-modal-title">
+  <div class="modal__head">
+    <div>
+      <h2 class="modal__title" id="runway-modal-title">Runway</h2>
+      <p class="modal__sub">Simulated aerodrome record.</p>
+    </div>
+    <button type="button" class="icon-btn" data-modal-close aria-label="Close dialog">{{ ui.icon('x', 16) }}</button>
+  </div>
+  <form data-api-form="/api/runways" data-method="POST" data-success="Runway saved.">
+    <div class="modal__body">
+      <div class="form-grid">
+        <div class="field" data-field="ident">
+          <label class="label" for="rw-ident">Identifier</label>
+          <input class="input input--mono" id="rw-ident" name="ident" placeholder="09L" required>
+          <span class="error-text" data-error-for="ident"></span>
+        </div>
+        <div class="field" data-field="surface">
+          <label class="label" for="rw-surface">Surface</label>
+          <select class="select" id="rw-surface" name="surface">
+            <option>Asphalt</option><option>Concrete</option><option>Grass</option><option>Gravel</option>
+          </select>
+        </div>
+        <div class="field" data-field="length_m">
+          <label class="label" for="rw-length">Length (m)</label>
+          <input class="input input--mono" id="rw-length" name="length_m" type="number" min="500" max="6000" value="3000">
+          <span class="error-text" data-error-for="length_m"></span>
+        </div>
+        <div class="field" data-field="width_m">
+          <label class="label" for="rw-width">Width (m)</label>
+          <input class="input input--mono" id="rw-width" name="width_m" type="number" min="20" max="100" value="45">
+          <span class="error-text" data-error-for="width_m"></span>
+        </div>
+        <div class="field field--full">
+          <label class="checkbox"><input type="checkbox" name="ils_equipped" checked> ILS equipped (simulated)</label>
+        </div>
+        <div class="field field--full" data-field="remarks">
+          <label class="label" for="rw-remarks">Operational remarks</label>
+          <textarea class="textarea" id="rw-remarks" name="remarks" placeholder="Procedure notes for this runway."></textarea>
+          <span class="error-text" data-error-for="remarks"></span>
+        </div>
+      </div>
+    </div>
+    <div class="modal__foot">
+      <button type="button" class="btn btn--ghost" data-modal-close>Cancel</button>
+      <button type="submit" class="btn btn--primary">Save runway</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}

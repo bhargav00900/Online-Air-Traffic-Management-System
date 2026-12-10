@@ -1,0 +1,155 @@
+{% extends 'layouts/base.html' %}
+{% import 'macros/ui.html' as ui %}
+{% block title %}ATC Instructions{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <div class="page__eyebrow">Control</div>
+      <h1 class="page__title">ATC instructions</h1>
+      <p class="page__sub">
+        Simulated clearances and control messages linked to flights and the issuing controller.
+        Nothing here is transmitted to a real aircraft.
+      </p>
+    </div>
+    <div class="page__actions">
+      <button class="btn btn--primary" type="button" data-modal-open="instruction-modal"
+              data-modal-title="New instruction">
+        {{ ui.icon('radio', 16) }} New instruction
+      </button>
+    </div>
+  </div>
+
+  <section class="grid grid--kpi">
+    {{ ui.kpi('Total instructions', summaries.total, 'Stored in the database', 'radio') }}
+    {{ ui.kpi('Pending acknowledgement', summaries.pending, 'Awaiting read-back', 'clock', 'warn') }}
+    {{ ui.kpi('Acknowledged', summaries.acknowledged, 'Read back confirmed', 'check', 'ok') }}
+  </section>
+
+  <section class="card">
+    <form class="toolbar" method="get">
+      <div class="search">
+        {{ ui.icon('search', 15) }}
+        <input class="input input--sm" type="search" name="q" value="{{ filters.q }}"
+               placeholder="Search text or flight number" aria-label="Search instructions">
+      </div>
+      <div class="toolbar__group">
+        <select class="select select--sm" name="category" aria-label="Filter category" onchange="this.form.submit()">
+          <option value="">All categories</option>
+          {% for key, label in CATEGORY_LABELS.items() %}
+            <option value="{{ key }}" {{ 'selected' if filters.category == key }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <select class="select select--sm" name="ack" aria-label="Filter acknowledgement" onchange="this.form.submit()">
+          <option value="">All states</option>
+          <option value="pending" {{ 'selected' if filters.ack == 'pending' }}>Pending</option>
+          <option value="acknowledged" {{ 'selected' if filters.ack == 'acknowledged' }}>Acknowledged</option>
+        </select>
+        <button class="btn btn--sm" type="submit">{{ ui.icon('filter', 14) }} Apply</button>
+        <a class="btn btn--sm btn--ghost" href="{{ url_for('atc.index') }}">Reset</a>
+      </div>
+    </form>
+
+    <div class="card__body--flush table-wrap">
+      <table class="table table--compact">
+        <thead>
+          <tr><th>Flight</th><th>Category</th><th>Instruction</th><th>Controller</th><th>Recorded</th><th>Acknowledgement</th><th class="text-right">Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for row in history %}
+            <tr data-row>
+              <td class="mono strong">{{ row.flight_no }}</td>
+              <td><span class="badge-soft">{{ row.category }}</span></td>
+              <td style="max-width:380px">
+                <div class="small">{{ row.instruction }}</div>
+                {% if row.remarks %}<div class="tiny muted mt-4">{{ row.remarks }}</div>{% endif %}
+              </td>
+              <td class="small">{{ row.controller }}</td>
+              <td class="mono small nowrap">{{ row.created_at }}</td>
+              <td>
+                <span class="pill {{ 'pill--acknowledged' if row.acknowledged else 'pill--warning' }}">
+                  {{ 'Acknowledged' if row.acknowledged else 'Pending' }}
+                </span>
+              </td>
+              <td>
+                <div class="table__actions">
+                  <button class="btn btn--sm btn--ghost" type="button"
+                          data-api-action="/api/instructions/{{ row.id }}/acknowledge" data-method="POST"
+                          data-payload='{"acknowledged": {{ 'false' if row.acknowledged else 'true' }}}'
+                          data-success="Instruction updated.">
+                    {{ ui.icon('check', 14) }} {{ 'Undo' if row.acknowledged else 'Ack' }}
+                  </button>
+                  {% if current_user.role == 'admin' %}
+                    <button class="btn btn--icon btn--danger" type="button" title="Delete instruction"
+                            data-api-action="/api/instructions/{{ row.id }}" data-method="DELETE"
+                            data-confirm="Delete this instruction record?">{{ ui.icon('trash', 14) }}</button>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% else %}
+            <tr><td colspan="7">{{ ui.empty_state('No instructions match', 'Create a simulated clearance to start the log.', 'radio') }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card__foot">
+      <span class="small muted">Page {{ page }} of {{ pages }} · {{ total }} records</span>
+      {{ ui.pagination(page, pages, 'atc.index', {'q': filters.q, 'category': filters.category, 'ack': filters.ack}) }}
+    </div>
+  </section>
+
+  <p class="small muted">Simulation records only. Not for real aircraft or aviation systems.</p>
+</div>
+
+<dialog class="modal" id="instruction-modal" aria-labelledby="instruction-modal-title">
+  <div class="modal__head">
+    <div>
+      <h2 class="modal__title" id="instruction-modal-title">New simulated instruction</h2>
+      <p class="modal__sub">Linked to the selected flight and your controller account.</p>
+    </div>
+    <button type="button" class="icon-btn" data-modal-close aria-label="Close dialog">{{ ui.icon('x', 16) }}</button>
+  </div>
+  <form data-api-form="/api/instructions" data-method="POST" data-success="Instruction logged.">
+    <div class="modal__body">
+      <div class="form-grid">
+        <div class="field field--full" data-field="flight_id">
+          <label class="label" for="i-flight">Flight</label>
+          <select class="select" id="i-flight" name="flight_id" required>
+            <option value="">Select a flight…</option>
+            {% for flight in flights %}
+              <option value="{{ flight.id }}">{{ flight.flight_no }} · {{ flight.origin }} → {{ flight.destination }} ({{ STATUS_LABELS.get(flight.status, flight.status) }})</option>
+            {% endfor %}
+          </select>
+          <span class="error-text" data-error-for="flight_id"></span>
+        </div>
+        <div class="field field--full" data-field="category">
+          <label class="label" for="i-category">Instruction category</label>
+          <select class="select" id="i-category" name="category">
+            {% for key, label in CATEGORY_LABELS.items() %}
+              <option value="{{ key }}">{{ label }}</option>
+            {% endfor %}
+          </select>
+          <span class="error-text" data-error-for="category"></span>
+        </div>
+        <div class="field field--full" data-field="instruction">
+          <label class="label" for="i-text">Instruction</label>
+          <textarea class="textarea" id="i-text" name="instruction" placeholder="Cleared to DEL via flight plan route, climb FL320, squawk 4701." required></textarea>
+          <span class="error-text" data-error-for="instruction"></span>
+        </div>
+        <div class="field field--full" data-field="remarks">
+          <label class="label" for="i-remarks">Remarks (optional)</label>
+          <input class="input" id="i-remarks" name="remarks" placeholder="Traffic spacing 6 NM.">
+          <span class="error-text" data-error-for="remarks"></span>
+        </div>
+      </div>
+    </div>
+    <div class="modal__foot">
+      <button type="button" class="btn btn--ghost" data-modal-close>Cancel</button>
+      <button type="submit" class="btn btn--primary">Log instruction</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}

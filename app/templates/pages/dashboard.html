@@ -1,0 +1,253 @@
+{% extends 'layouts/base.html' %}
+{% import 'macros/ui.html' as ui %}
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="page" data-dashboard data-charts='{{ data.charts|tojson }}'>
+  <div class="page__head">
+    <div>
+      <div class="page__eyebrow">Command centre · {{ view.generated_at|dt }}</div>
+      <h1 class="page__title">Operations overview</h1>
+      <p class="page__sub">
+        Live simulation state for PBL Skyport (PBLX). Every figure below is calculated from the
+        current database records, not hardcoded.
+      </p>
+    </div>
+    <div class="page__actions">
+      <span class="badge-soft"><span class="dot" style="width:6px;height:6px;border-radius:50%;background:var(--ok)" data-live-dot></span> Live</span>
+      <span class="small muted" data-updated>Updated {{ view.generated_at|dt }}</span>
+      <button class="btn btn--ghost btn--sm" type="button" data-manual-refresh>{{ ui.icon('refresh', 15) }} Refresh</button>
+      <a class="btn btn--primary btn--sm" href="{{ url_for('flights.index') }}">{{ ui.icon('plus', 15) }} Manage flights</a>
+    </div>
+  </div>
+
+  <section class="grid grid--kpi" aria-label="Key statistics">
+    {{ ui.kpi('Total flights', view.stats.total_flights, 'All active records', 'plane', '', 'kpi-total') }}
+    {{ ui.kpi('Active flights', view.stats.active_flights, 'Boarding to landing', 'activity', 'ok', 'kpi-active') }}
+    {{ ui.kpi('Scheduled arrivals', view.stats.scheduled_arrivals, 'Awaiting arrival', 'arrival', '', 'kpi-arrivals') }}
+    {{ ui.kpi('Scheduled departures', view.stats.scheduled_departures, 'Awaiting departure', 'departure', '', 'kpi-departures') }}
+    {{ ui.kpi('Landed', view.stats.landed, 'Completed arrivals', 'check', 'ok', 'kpi-landed') }}
+    {{ ui.kpi('Delayed', view.stats.delayed, 'Needs attention', 'clock', 'warn', 'kpi-delayed') }}
+    {{ ui.kpi('Cancelled', view.stats.cancelled, 'Released slots', 'x', 'danger', 'kpi-cancelled') }}
+    {{ ui.kpi('Available runways', view.stats.available_runways, 'Ready for allocation', 'runway', 'ok', 'kpi-available-runways') }}
+    {{ ui.kpi('Occupied runways', view.stats.occupied_runways, 'In use now', 'runway', 'warn', 'kpi-occupied-runways') }}
+    {{ ui.kpi('Active alerts', view.stats.active_alerts, 'Open items', 'bell', 'danger', 'kpi-alerts') }}
+  </section>
+
+  <section class="grid grid--sidebar-right">
+    <div class="card">
+      <div class="card__head">
+        <h2 class="card__title">{{ ui.icon('activity', 16) }} Flight activity · last 7 days</h2>
+        <div class="legend">
+          <span class="legend__item"><span class="legend__swatch" style="background:var(--accent)"></span> Departures</span>
+          <span class="legend__item"><span class="legend__swatch" style="background:var(--accent-2)"></span> Arrivals</span>
+        </div>
+      </div>
+      <div class="card__body"><div id="chart-activity" class="chart-empty">Loading chart…</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card__head">
+        <h2 class="card__title">{{ ui.icon('gauge', 16) }} Status distribution</h2>
+      </div>
+      <div class="card__body">
+        <div id="chart-status"></div>
+        <div class="legend mt-12" style="gap:8px">
+          {% for status in view.charts.statuses if status.count %}
+            <span class="legend__item small"><span class="legend__swatch" style="background:var(--panel-soft);border:1px solid var(--border)"></span>{{ status.label }} · {{ status.count }}</span>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid grid--2">
+    <div class="card">
+      <div class="card__head">
+        <h2 class="card__title">{{ ui.icon('departure', 16) }} Arrivals vs departures</h2>
+        <span class="card__hint">Movements per day</span>
+      </div>
+      <div class="card__body"><div id="chart-compare"></div></div>
+    </div>
+
+    <div class="card">
+      <div class="card__head">
+        <h2 class="card__title">{{ ui.icon('runway', 16) }} Runway occupancy</h2>
+        <a class="btn btn--sm btn--ghost" href="{{ url_for('runways.index') }}">Manage</a>
+      </div>
+      <div class="card__body">
+        {% if view.runways %}
+          {% for runway in view.runways %}
+            <div class="runway-row">
+              <span class="runway-ident">{{ runway.ident }}</span>
+              <div class="runway-row__body">
+                <div class="row row--between">
+                  <span class="small strong">{{ RUNWAY_LABELS.get(runway.status, runway.status|title) }}</span>
+                  <span class="tiny muted mono">{{ runway.flight_no or '—' }}</span>
+                </div>
+                <div class="meter mt-4">
+                  <div class="meter__fill {{ 'meter__fill--danger' if runway.status in ['closed','occupied'] else 'meter__fill--warn' if runway.status in ['reserved','maintenance'] else 'meter__fill--ok' }}"
+                       style="width: {{ 100 if runway.status == 'occupied' else 70 if runway.status in ['reserved','maintenance'] else 18 if runway.status == 'closed' else 8 }}%"></div>
+                </div>
+              </div>
+            </div>
+          {% endfor %}
+        {% else %}
+          {{ ui.empty_state('No runways configured', 'Add a runway record to start allocations.', 'runway') }}
+        {% endif %}
+      </div>
+    </div>
+  </section>
+
+  <section class="grid grid--sidebar-right">
+    <div class="card">
+      <div class="card__head">
+        <h2 class="card__title">{{ ui.icon('plane', 16) }} Recent flight activity</h2>
+        <a class="btn btn--sm btn--ghost" href="{{ url_for('flights.index') }}">All flights</a>
+      </div>
+      <div class="card__body--flush table-wrap">
+        <table class="table table--compact">
+          <thead>
+            <tr><th>Flight</th><th>Route</th><th>Status</th><th>Runway</th><th>Updated</th></tr>
+          </thead>
+          <tbody>
+            {% for flight in view.recent_flights %}
+              <tr>
+                <td class="strong mono">{{ flight.flight_no }}<div class="tiny muted">{{ flight.airline }}</div></td>
+                <td class="mono">{{ flight.origin }} → {{ flight.destination }}</td>
+                <td>{{ ui.status_pill(flight.status) }}</td>
+                <td class="mono">{{ view.runway_map.get(flight.runway_id, '—') }}</td>
+                <td class="small muted nowrap">{{ flight.updated_at|dt }}</td>
+              </tr>
+            {% else %}
+              <tr><td colspan="5">{{ ui.empty_state('No flights yet', 'Add your first simulated flight.', 'plane') }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="col" style="gap:16px">
+      <div class="card">
+        <div class="card__head">
+          <h2 class="card__title">{{ ui.icon('cloud', 16) }} Weather summary</h2>
+          <a class="btn btn--sm btn--ghost" href="{{ url_for('weather.index') }}">Details</a>
+        </div>
+        <div class="card__body">
+          {% if view.weather %}
+            <div class="row row--between">
+              <div>
+                <div class="kpi__value">{{ view.weather.temperature_c }}°C</div>
+                <div class="small dim">{{ view.weather.conditions }}</div>
+              </div>
+              <span class="badge-soft">{{ 'Simulated' if view.weather.source == 'simulated' else 'API data' }}</span>
+            </div>
+            <div class="metric-row mt-12">
+              <div class="metric"><div class="metric__label">Wind</div><div class="metric__value">{{ '%03d'|format(view.weather.wind_direction) }}°<small> / {{ view.weather.wind_speed_kt }} kt</small></div></div>
+              <div class="metric"><div class="metric__label">Visibility</div><div class="metric__value">{{ view.weather.visibility_km }}<small> km</small></div></div>
+              <div class="metric"><div class="metric__label">QNH</div><div class="metric__value">{{ view.weather.pressure_hpa }}<small> hPa</small></div></div>
+            </div>
+            <p class="tiny muted mt-12">{{ view.weather.advisory or 'No advisory recorded.' }}</p>
+          {% else %}
+            {{ ui.empty_state('No observation', 'Record a simulated weather observation.', 'cloud') }}
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card__head">
+          <h2 class="card__title">{{ ui.icon('cpu', 16) }} System status</h2>
+        </div>
+        <div class="card__body">
+          <div class="stat-line"><span>Database</span><span class="text-ok">{{ 'Supabase PostgreSQL' if 'postgres' in config.SQLALCHEMY_DATABASE_URI else 'SQLite (offline / local)' }}</span></div>
+          <div class="stat-line"><span>Authentication</span><span>{{ 'Supabase Auth' if auth_mode == 'supabase' else 'Local secure hashing' }}</span></div>
+          <div class="stat-line"><span>Registered users</span><span>{{ view.controller_count }}</span></div>
+          <div class="stat-line"><span>Simulation mode</span><span class="text-warn">ON</span></div>
+          <div class="stat-line"><span>Build</span><span>v{{ app_version }}</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid grid--3">
+    <div class="card">
+      <div class="card__head">
+        <h2 class="card__title">{{ ui.icon('clock', 16) }} Upcoming departures</h2>
+        <a class="btn btn--sm btn--ghost" href="{{ url_for('flights.departures') }}">Board</a>
+      </div>
+      <div class="card__body--flush">
+        <div class="list">
+          {% for flight in view.upcoming[:5] %}
+            <div class="list__item">
+              <span class="list__marker mono">{{ flight.scheduled_departure|hm }}</span>
+              <div class="list__body">
+                <div class="list__title">{{ flight.flight_no }} <span class="tiny muted">{{ flight.airline }}</span></div>
+                <div class="list__meta">{{ flight.destination }} · Gate {{ flight.gate or '—' }}</div>
+              </div>
+              <span class="list__aside">{{ ui.status_pill(flight.status) }}</span>
+            </div>
+          {% else %}
+            {{ ui.empty_state('No upcoming departures', 'Schedule a flight to fill the board.', 'departure') }}
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card__head">
+        <h2 class="card__title">{{ ui.icon('radio', 16) }} Latest ATC instructions</h2>
+        <a class="btn btn--sm btn--ghost" href="{{ url_for('atc.index') }}">All</a>
+      </div>
+      <div class="card__body--flush">
+        <div class="list">
+          {% for item in view.instructions %}
+            <div class="list__item">
+              <span class="list__marker">{{ ui.icon('radio', 14) }}</span>
+              <div class="list__body">
+                <div class="list__title">{{ view.flight_numbers.get(item.flight_id, '—') }}
+                  <span class="badge-soft">{{ CATEGORY_LABELS.get(item.category, item.category) }}</span></div>
+                <div class="list__meta">{{ item.instruction|truncate(74) }}</div>
+              </div>
+              <span class="list__aside">{{ item.created_at|hm }}</span>
+            </div>
+          {% else %}
+            {{ ui.empty_state('No instructions yet', 'Issue a simulated clearance.', 'radio') }}
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card__head">
+        <h2 class="card__title">{{ ui.icon('bell', 16) }} Recent alerts</h2>
+        <a class="btn btn--sm btn--ghost" href="{{ url_for('alerts.index') }}">Monitor</a>
+      </div>
+      <div class="card__body--flush">
+        <div class="list">
+          {% for alert in view.alerts %}
+            <div class="list__item">
+              <span class="list__marker">{{ ui.icon('alert' if alert.severity == 'critical' else 'info', 14) }}</span>
+              <div class="list__body">
+                <div class="list__title">{{ alert.title }}</div>
+                <div class="list__meta">{{ alert.message|truncate(70) }}</div>
+              </div>
+              <span class="list__aside">{{ ui.severity_pill(alert.severity) }}</span>
+            </div>
+          {% else %}
+            {{ ui.empty_state('No open alerts', 'Monitoring shows no conflicts.', 'check') }}
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <p class="small muted text-right">
+    Educational simulation. Not for real aircraft operations. All records are fictional.
+  </p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/charts.js') }}"></script>
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

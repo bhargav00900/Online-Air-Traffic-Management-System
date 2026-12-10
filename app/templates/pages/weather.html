@@ -1,0 +1,225 @@
+{% extends 'layouts/base.html' %}
+{% import 'macros/ui.html' as ui %}
+{% block title %}Weather & NOTAM{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <div class="page__eyebrow">Environment</div>
+      <h1 class="page__title">Weather &amp; NOTAM</h1>
+      <p class="page__sub">
+        Simulated meteorological observations and educational advisories. These are fictional records,
+        not official operational NOTAMs.
+      </p>
+    </div>
+    <div class="page__actions">
+      <button class="btn btn--ghost" type="button" data-modal-open="weather-modal" data-modal-title="Record observation">
+        {{ ui.icon('cloud', 16) }} New observation
+      </button>
+      <button class="btn btn--primary" type="button" data-modal-open="notam-modal" data-modal-title="New simulated advisory">
+        {{ ui.icon('plus', 16) }} New advisory
+      </button>
+    </div>
+  </div>
+
+  <section class="grid grid--sidebar-right">
+    <div class="card">
+      <div class="card__head">
+        <h2 class="card__title">{{ ui.icon('cloud', 16) }} Current simulated observation</h2>
+        <span class="badge-soft">{{ 'Simulated data' if not latest or latest.source == 'simulated' else 'API data' }}</span>
+      </div>
+      <div class="card__body">
+        {% if latest %}
+          <div class="row row--between row--wrap gap-14">
+            <div>
+              <div class="kpi__value" style="font-size:34px">{{ latest.temperature_c }}°C</div>
+              <div class="small dim">{{ latest.conditions }}</div>
+              <div class="tiny muted mt-4">Observed {{ latest.observed_at|dt }} · {{ latest.airport_code }}</div>
+            </div>
+            <div class="metric-row" style="flex:1; min-width:280px">
+              <div class="metric"><div class="metric__label">Wind</div><div class="metric__value">{{ '%03d'|format(latest.wind_direction) }}°<small> / {{ latest.wind_speed_kt }} kt</small></div></div>
+              <div class="metric"><div class="metric__label">Visibility</div><div class="metric__value">{{ latest.visibility_km }}<small> km</small></div></div>
+              <div class="metric"><div class="metric__label">Humidity</div><div class="metric__value">{{ latest.humidity_pct }}<small> %</small></div></div>
+              <div class="metric"><div class="metric__label">Pressure</div><div class="metric__value">{{ latest.pressure_hpa }}<small> hPa</small></div></div>
+            </div>
+          </div>
+          <div class="form-alert form-alert--info mt-16">
+            {{ ui.icon('info', 16) }}
+            <span>{{ latest.advisory or 'No advisory attached to this observation.' }}</span>
+          </div>
+        {% else %}
+          {{ ui.empty_state('No observations yet', 'Record a simulated observation to populate the dashboard.', 'cloud') }}
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card__head">
+        <h2 class="card__title">{{ ui.icon('info', 16) }} Status</h2>
+      </div>
+      <div class="card__body">
+        <div class="stat-line"><span>Active advisories</span><span>{{ active_notams }}</span></div>
+        <div class="stat-line"><span>Observations stored</span><span>{{ observations|length }}</span></div>
+        <div class="stat-line"><span>Data source</span><span class="text-warn">Simulation</span></div>
+        <div class="stat-line"><span>Last update</span><span>{{ latest.observed_at|dt if latest else '—' }}</span></div>
+        <p class="tiny muted mt-12">
+          Weather data is generated for teaching. No live aviation weather feed is connected, and
+          OATMS must never be used for flight planning.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card__head">
+      <h2 class="card__title">{{ ui.icon('file', 16) }} Simulated advisories (NOTAM)</h2>
+      <span class="card__hint">Notice to Air Missions · educational only</span>
+    </div>
+    <div class="card__body--flush table-wrap">
+      <table class="table table--compact">
+        <thead>
+          <tr><th>Reference</th><th>Category</th><th>Advisory</th><th>Valid</th><th>Severity</th><th>State</th><th class="text-right">Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for notam in notams %}
+            <tr data-row>
+              <td class="mono strong">{{ notam.reference }}</td>
+              <td><span class="badge-soft">{{ notam.category }}</span></td>
+              <td style="max-width:360px" class="small">{{ notam.body }}</td>
+              <td class="small mono nowrap">{{ notam.starts_at|dt }}<br><span class="muted">→ {{ notam.ends_at|dt }}</span></td>
+              <td>{{ ui.severity_pill(notam.severity) }}</td>
+              <td>
+                <span class="pill {{ 'pill--active' if notam.is_active else 'pill--neutral' }}">
+                  {{ 'Active' if notam.is_active else 'Inactive' }}
+                </span>
+              </td>
+              <td>
+                <div class="table__actions">
+                  <button class="btn btn--sm btn--ghost" type="button"
+                          data-api-action="/api/notams/{{ notam.id }}" data-method="PATCH"
+                          data-payload='{"is_active": {{ 'false' if notam.is_active else 'true' }}}'
+                          data-success="Advisory updated.">
+                    {{ 'Deactivate' if notam.is_active else 'Activate' }}
+                  </button>
+                  {% if current_user.role == 'admin' %}
+                    <button class="btn btn--icon btn--danger" type="button" title="Delete advisory"
+                            data-api-action="/api/notams/{{ notam.id }}" data-method="DELETE"
+                            data-confirm="Delete advisory {{ notam.reference }}?">{{ ui.icon('trash', 14) }}</button>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% else %}
+            <tr><td colspan="7">{{ ui.empty_state('No advisories', 'Create a simulated advisory record.', 'file') }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card__head"><h2 class="card__title">{{ ui.icon('activity', 16) }} Observation history</h2></div>
+    <div class="card__body--flush table-wrap">
+      <table class="table table--compact">
+        <thead><tr><th>Observed</th><th>Airport</th><th>Temp</th><th>Wind</th><th>Visibility</th><th>Humidity</th><th>QNH</th><th>Conditions</th></tr></thead>
+        <tbody>
+          {% for row in observations %}
+            <tr>
+              <td class="mono small">{{ row.observed_at|dt }}</td>
+              <td class="mono">{{ row.airport_code }}</td>
+              <td class="mono">{{ row.temperature_c }}°C</td>
+              <td class="mono">{{ '%03d'|format(row.wind_direction) }}° / {{ row.wind_speed_kt }} kt</td>
+              <td class="mono">{{ row.visibility_km }} km</td>
+              <td class="mono">{{ row.humidity_pct }}%</td>
+              <td class="mono">{{ row.pressure_hpa }}</td>
+              <td class="small">{{ row.conditions }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="8">{{ ui.empty_state('No history', '', 'cloud') }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<dialog class="modal" id="weather-modal" aria-labelledby="weather-modal-title">
+  <div class="modal__head">
+    <div>
+      <h2 class="modal__title" id="weather-modal-title">Record simulated observation</h2>
+      <p class="modal__sub">Stored as simulation data with the source marked clearly.</p>
+    </div>
+    <button type="button" class="icon-btn" data-modal-close aria-label="Close dialog">{{ ui.icon('x', 16) }}</button>
+  </div>
+  <form data-api-form="/api/weather" data-method="POST" data-success="Observation recorded.">
+    <div class="modal__body">
+      <div class="form-grid">
+        <div class="field"><label class="label" for="w-airport">Airport code</label>
+          <input class="input input--mono" id="w-airport" name="airport_code" value="PBLX"></div>
+        <div class="field"><label class="label" for="w-temp">Temperature (°C)</label>
+          <input class="input input--mono" id="w-temp" name="temperature_c" type="number" step="0.1" value="26.5"></div>
+        <div class="field"><label class="label" for="w-wind-dir">Wind direction (°)</label>
+          <input class="input input--mono" id="w-wind-dir" name="wind_direction" type="number" min="0" max="360" value="240"></div>
+        <div class="field"><label class="label" for="w-wind">Wind speed (kt)</label>
+          <input class="input input--mono" id="w-wind" name="wind_speed_kt" type="number" min="0" max="200" value="12"></div>
+        <div class="field"><label class="label" for="w-vis">Visibility (km)</label>
+          <input class="input input--mono" id="w-vis" name="visibility_km" type="number" step="0.1" min="0" max="100" value="9.5"></div>
+        <div class="field"><label class="label" for="w-hum">Humidity (%)</label>
+          <input class="input input--mono" id="w-hum" name="humidity_pct" type="number" min="0" max="100" value="58"></div>
+        <div class="field"><label class="label" for="w-qnh">Pressure (hPa)</label>
+          <input class="input input--mono" id="w-qnh" name="pressure_hpa" type="number" min="850" max="1100" value="1012"></div>
+        <div class="field"><label class="label" for="w-cond">Conditions</label>
+          <input class="input" id="w-cond" name="conditions" placeholder="Few clouds" value="Few clouds"></div>
+        <div class="field field--full"><label class="label" for="w-adv">Advisory</label>
+          <textarea class="textarea" id="w-adv" name="advisory" placeholder="Simulated advisory for training. Not for real operations."></textarea></div>
+      </div>
+    </div>
+    <div class="modal__foot">
+      <button type="button" class="btn btn--ghost" data-modal-close>Cancel</button>
+      <button type="submit" class="btn btn--primary">Save observation</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="modal" id="notam-modal" aria-labelledby="notam-modal-title">
+  <div class="modal__head">
+    <div>
+      <h2 class="modal__title" id="notam-modal-title">New simulated advisory</h2>
+      <p class="modal__sub">The text is labelled as an educational advisory everywhere it appears.</p>
+    </div>
+    <button type="button" class="icon-btn" data-modal-close aria-label="Close dialog">{{ ui.icon('x', 16) }}</button>
+  </div>
+  <form data-api-form="/api/notams" data-method="POST" data-success="Advisory created.">
+    <div class="modal__body">
+      <div class="form-grid">
+        <div class="field" data-field="reference"><label class="label" for="n-ref">Reference</label>
+          <input class="input input--mono" id="n-ref" name="reference" placeholder="PBLX-A-0009" required>
+          <span class="error-text" data-error-for="reference"></span></div>
+        <div class="field" data-field="category"><label class="label" for="n-cat">Category</label>
+          <select class="select" id="n-cat" name="category">
+            <option value="general">General</option><option value="runway">Runway</option>
+            <option value="lighting">Lighting</option><option value="apron">Apron</option>
+            <option value="navigation">Navigation</option><option value="weather">Weather</option>
+          </select></div>
+        <div class="field" data-field="severity"><label class="label" for="n-sev">Severity</label>
+          <select class="select" id="n-sev" name="severity">
+            <option value="info">Information</option><option value="warning">Warning</option>
+            <option value="critical">Critical</option>
+          </select></div>
+        <div class="field"><label class="label" for="n-starts">Starts (UTC)</label>
+          <input class="input" id="n-starts" name="starts_at" type="datetime-local"></div>
+        <div class="field"><label class="label" for="n-ends">Ends (UTC)</label>
+          <input class="input" id="n-ends" name="ends_at" type="datetime-local"></div>
+        <div class="field field--full" data-field="body"><label class="label" for="n-body">Advisory text</label>
+          <textarea class="textarea" id="n-body" name="body" placeholder="Runway 32 paving inspection until 18:00 UTC. Arrivals to use runway 14." required></textarea>
+          <span class="error-text" data-error-for="body"></span></div>
+      </div>
+    </div>
+    <div class="modal__foot">
+      <button type="button" class="btn btn--ghost" data-modal-close>Cancel</button>
+      <button type="submit" class="btn btn--primary">Publish advisory</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}

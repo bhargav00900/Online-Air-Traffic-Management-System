@@ -1,0 +1,99 @@
+{% extends 'layouts/base.html' %}
+{% import 'macros/ui.html' as ui %}
+{% block title %}Alerts & Conflicts{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <div class="page__eyebrow">Monitoring</div>
+      <h1 class="page__title">Alerts &amp; conflict monitoring</h1>
+      <p class="page__sub">
+        Alerts are generated from real application events: delays, cancellations, runway conflicts,
+        closures, weather limits, missing data and pending instruction acknowledgements.
+      </p>
+    </div>
+    <div class="page__actions">
+      <button class="btn btn--ghost" type="button" data-api-action="/api/alerts/read-all" data-method="POST"
+              data-success="All alerts marked as read.">{{ ui.icon('check', 16) }} Mark all read</button>
+      <button class="btn btn--primary" type="button" data-api-action="/api/alerts/scan" data-method="POST"
+              data-success="Monitoring scan complete.">{{ ui.icon('refresh', 16) }} Run scan</button>
+    </div>
+  </div>
+
+  <section class="grid grid--kpi">
+    {{ ui.kpi('Open alerts', counts.open, 'Current workload', 'bell', 'warn') }}
+    {{ ui.kpi('Critical', counts.critical, 'Immediate review', 'alert', 'danger') }}
+    {{ ui.kpi('Warnings', counts.warning, 'Plan a change', 'clock', 'warn') }}
+    {{ ui.kpi('Information', counts.info, 'For awareness', 'info') }}
+    {{ ui.kpi('Unread', counts.unread, 'Not yet seen', 'eye') }}
+    {{ ui.kpi('Resolved', counts.resolved, 'Closed items', 'check', 'ok') }}
+  </section>
+
+  <section class="card">
+    <form class="toolbar" method="get">
+      <div class="toolbar__group">
+        <span class="small muted">{{ ui.icon('activity', 14) }} Last scan: {{ scan_summary.created }} new · {{ scan_summary.resolved }} auto-resolved</span>
+      </div>
+      <div class="toolbar__spacer"></div>
+      <div class="toolbar__group">
+        <select class="select select--sm" name="severity" aria-label="Filter severity" onchange="this.form.submit()">
+          <option value="">All severities</option>
+          <option value="critical" {{ 'selected' if filters.severity == 'critical' }}>Critical</option>
+          <option value="warning" {{ 'selected' if filters.severity == 'warning' }}>Warning</option>
+          <option value="info" {{ 'selected' if filters.severity == 'info' }}>Information</option>
+        </select>
+        <select class="select select--sm" name="status" aria-label="Filter state" onchange="this.form.submit()">
+          <option value="open" {{ 'selected' if filters.status == 'open' }}>Open</option>
+          <option value="resolved" {{ 'selected' if filters.status == 'resolved' }}>Resolved</option>
+          <option value="all" {{ 'selected' if filters.status == 'all' }}>All states</option>
+        </select>
+      </div>
+    </form>
+
+    <div class="card__body--flush">
+      <div class="list">
+        {% for alert in alerts %}
+          <div class="list__item">
+            <span class="list__marker">
+              {{ ui.icon('alert' if alert.severity == 'critical' else 'clock' if alert.severity == 'warning' else 'info', 15) }}
+            </span>
+            <div class="list__body">
+              <div class="list__title">
+                {{ alert.title }}
+                {{ ui.severity_pill(alert.severity) }}
+                {% if not alert.is_read %}<span class="badge-soft">New</span>{% endif %}
+                {% if alert.flight_no %}<span class="badge-soft mono">{{ alert.flight_no }}</span>{% endif %}
+              </div>
+              <div class="list__meta">{{ alert.message }}</div>
+              <div class="list__meta">
+                {{ alert.category }} · {{ alert.created_at|dt }}
+                {% if alert.status == 'resolved' %} · resolved by {{ alert.resolved_by or 'system' }} at {{ alert.resolved_at|dt }}{% endif %}
+              </div>
+            </div>
+            <div class="table__actions">
+              {% if not alert.is_read %}
+                <button class="btn btn--sm btn--ghost" type="button"
+                        data-api-action="/api/alerts/{{ alert.id }}" data-method="PATCH"
+                        data-payload='{"is_read": true}' data-success="Alert marked as read."
+                        title="Mark as read">{{ ui.icon('eye', 14) }}</button>
+              {% endif %}
+              {% if alert.status == 'open' %}
+                <button class="btn btn--sm btn--ghost" type="button"
+                        data-api-action="/api/alerts/{{ alert.id }}" data-method="PATCH"
+                        data-payload='{"status": "resolved"}' data-success="Alert resolved.">
+                  {{ ui.icon('check', 14) }} Resolve
+                </button>
+              {% endif %}
+            </div>
+          </div>
+        {% else %}
+          {{ ui.empty_state('No alerts for this filter', 'Run a scan to re-evaluate operations.', 'check') }}
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <p class="small muted">Alerts are simulation aids for teaching. They are not operational warnings.</p>
+</div>
+{% endblock %}

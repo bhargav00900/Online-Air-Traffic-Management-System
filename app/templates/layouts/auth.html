@@ -1,0 +1,81 @@
+{% import 'macros/ui.html' as ui %}
+<!doctype html>
+<html lang="en" data-theme="dark" data-pref="">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Sign in{% endblock %} · OATMS</title>
+  <meta name="description" content="OATMS - Online Air Traffic Management System. Educational aviation simulation.">
+  <link rel="icon" href="{{ url_for('static', filename='img/logo.svg') }}" type="image/svg+xml">
+  <script src="{{ url_for('static', filename='js/theme-boot.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body data-csrf="{{ csrf_token() }}" data-page="auth">
+<a class="skip-link" href="#auth-form">Skip to the form</a>
+
+<div class="auth">
+  <section class="auth__art" aria-hidden="true">
+    <div class="auth__art-inner">
+      <div class="auth__brand">
+        <span class="brand-mark">{{ ui.icon('radar', 21, 1.9) }}</span>
+        <span class="brand-text">
+          <strong>OATMS</strong>
+          <span>ATC Command Centre</span>
+        </span>
+      </div>
+      <h1 class="auth__headline">Intelligent air traffic <em>coordination</em>.</h1>
+      <p class="auth__lede">
+        A complete airport operations workspace: flights, runways, radar, instructions,
+        weather advisories and reports — in one simulated command centre.
+      </p>
+      <ul class="auth__features">
+        <li>{{ ui.icon('check', 15) }} Live flight, arrival and departure boards</li>
+        <li>{{ ui.icon('check', 15) }} Runway allocation with conflict checks</li>
+        <li>{{ ui.icon('check', 15) }} Interactive radar simulation with tracks</li>
+        <li>{{ ui.icon('check', 15) }} PDF flight reports and audit trails</li>
+        <li>{{ ui.icon('check', 15) }} Row-level security and role-based access</li>
+      </ul>
+    </div>
+    <p class="auth__foot">
+      Educational simulation only. Never use OATMS for real aircraft operations.<br>
+      All flights, advisories and radar tracks are fictional.
+    </p>
+  </section>
+
+  <section class="auth__panel">
+    <div class="auth__topbar">
+      <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch colour theme" title="Switch theme">
+        <span class="theme-icon-sun">{{ ui.icon('sun', 18) }}</span>
+        <span class="theme-icon-moon">{{ ui.icon('moon', 18) }}</span>
+      </button>
+    </div>
+    <div class="auth__form" id="auth-form">
+      {% block panel %}{% endblock %}
+    </div>
+  </section>
+</div>
+
+<template id="splash-template">
+  <div class="splash" data-splash role="status" aria-label="Loading OATMS">
+    <div class="splash__inner">
+      <div class="radar-rings">
+        <span class="ring"></span><span class="ring"></span><span class="ring"></span>
+        <span class="crosshair-h"></span><span class="crosshair-v"></span>
+        <span class="sweep"></span>
+        <span class="splash__plane">{{ ui.icon('plane', 40, 1.4) }}</span>
+      </div>
+      <div class="splash__block">
+        <div class="splash__title">Online Air Traffic Management System</div>
+        <div class="splash__sub">Intelligent Aviation Management</div>
+        <div class="splash__bar"><span></span></div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+<script src="{{ url_for('static', filename='js/auth.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

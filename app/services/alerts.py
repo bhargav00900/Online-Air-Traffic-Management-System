@@ -1,0 +1,233 @@
+"""Alert generation driven by real application events.
+
+Every alert has a dedupe key. Running the scan repeatedly does not create
+duplicates, and an open alert is resolved automatically when its condition
+no longer applies.
+"""
+
+from datetime import timedelta
+
+from sqlalchemy import select
+
+from ..models import ATCInstruction, Alert, Flight, Notam, Runway, WeatherRecord, utcnow
+
+
+def _upsert(db, *, key: str, severity: str, category: str, title: str, message: str,
+            flight_id: str | None = None) -> bool:
+    existing = db.query(Alert).filter(Alert.dedupe_key == key).first()
+    if existing:
+        existing.title = title
+        existing.message = message
+        existing.severity = severity
+        if existing.status == "resolved":
+            existing.status = "open"
+            existing.resolved_at = None
+            existing.is_read = False
+        return False
+    db.add(
+        Alert(
+            severity=severity,
+            category=category,
+            title=title,
+            message=message,
+            flight_id=flight_id,
+            dedupe_key=key,
+        )
+    )
+    return True
+
+
+def _resolve_missing(db, active_keys: set[str]) -> int:
+    closed = 0
+    for alert in db.query(Alert).filter(Alert.status == "open", Alert.dedupe_key.isnot(None)).all():
+        if alert.dedupe_key not in active_keys:
+            alert.status = "resolved"
+            alert.resolved_at = utcnow()
+            alert.resolved_by = "auto-monitor"
+            closed += 1
+    return closed
+
+
+def scan(db) -> dict:
+    """Re-evaluate simulation conditions. Returns a summary."""
+    now = utcnow()
+    created = 0
+    keys: set[str] = set()
+
+    flights = db.query(Flight).filter(Flight.archived.is_(False)).all()
+    runways = db.query(Runway).order_by(Runway.ident).all()
+
+    for flight in flights:
+        if flight.status == "delayed":
+            key = f"delay:{flight.id}"
+            keys.add(key)
+            created += _upsert(
+                db,
+                key=key,
+                severity="warning",
+                category="schedule",
+                title=f"Flight {flight.flight_no} is delayed",
+                message=(
+                    f"{flight.airline} {flight.flight_no} ({flight.origin} to {flight.destination}) "
+                    f"is delayed. Review the slot and notify the departure or arrival stand."
+                ),
+                flight_id=flight.id,
+            )
+        if flight.status == "cancelled":
+            key = f"cancel:{flight.id}"
+            keys.add(key)
+            created += _upsert(
+                db,
+                key=key,
+                severity="critical",
+                category="schedule",
+                title=f"Flight {flight.flight_no} was cancelled",
+                message=f"{flight.airline} {flight.flight_no} is cancelled. Release the assigned runway slot.",
+                flight_id=flight.id,
+            )
+        if flight.direction == "departure" and flight.status in {"scheduled", "boarding", "delayed"} \
+                and not flight.runway_id and flight.scheduled_departure \
+                and now <= flight.scheduled_departure <= now + timedelta(hours=2):
+            key = f"no-runway:{flight.id}"
+            keys.add(key)
+            created += _upsert(
+                db,
+                key=key,
+                severity="warning",
+                category="planning",
+                title=f"{flight.flight_no} has no runway assigned",
+                message="The departure slot is within two hours. Assign a runway or move the slot.",
+                flight_id=flight.id,
+            )
+        if not flight.scheduled_departure and not flight.scheduled_arrival:
+            key = f"missing-time:{flight.id}"
+            keys.add(key)
+            created += _upsert(
+                db,
+                key=key,
+                severity="info",
+                category="data-quality",
+                title=f"{flight.flight_no} has no schedule time",
+                message="Add a scheduled departure or arrival time so the flight appears on the timeline.",
+                flight_id=flight.id,
+            )
+
+    for runway in runways:
+        if runway.status == "closed":
+            key = f"runway-closed:{runway.id}"
+            keys.add(key)
+            created += _upsert(
+                db,
+                key=key,
+                severity="critical",
+                category="runway",
+                title=f"Runway {runway.ident} is closed",
+                message="No allocation is possible on this runway. Reassign affected flights.",
+            )
+        elif runway.status == "maintenance":
+            key = f"runway-maint:{runway.id}"
+            keys.add(key)
+            created += _upsert(
+                db,
+                key=key,
+                severity="warning",
+                category="runway",
+                title=f"Runway {runway.ident} under maintenance",
+                message="Capacity is reduced while the maintenance window is open.",
+            )
+
+    # Conflicting runway allocations (should never pass the allocation guard).
+    for runway in runways:
+        active = db.query(Flight).filter(Flight.runway_id == runway.id,
+                                         Flight.status.in_(["boarding", "taxiing", "landing", "approaching"])).all()
+        if len(active) > 1:
+            key = f"runway-conflict:{runway.id}"
+            keys.add(key)
+            created += _upsert(
+                db,
+                key=key,
+                severity="critical",
+                category="runway",
+                title=f"Runway {runway.ident} has {len(active)} active flights",
+                message="Release the runway and reallocate one of the flights to prevent a simulated conflict.",
+            )
+
+    weather = (
+        db.query(WeatherRecord).order_by(WeatherRecord.observed_at.desc()).first()
+    )
+    if weather:
+        if weather.visibility_km < 3 or weather.wind_speed_kt > 25:
+            key = f"weather:{weather.id}"
+            keys.add(key)
+            created += _upsert(
+                db,
+                key=key,
+                severity="warning",
+                category="weather",
+                title="Adverse weather conditions",
+                message=(
+                    f"Visibility {weather.visibility_km} km, wind {weather.wind_speed_kt} kt "
+                    f"from {weather.wind_direction:03d}. Expect reduced arrival rate."
+                ),
+            )
+        if weather.visibility_km < 1:
+            key = f"weather-lowvis:{weather.id}"
+            keys.add(key)
+            created += _upsert(
+                db,
+                key=key,
+                severity="critical",
+                category="weather",
+                title="Low visibility operations",
+                message="Visibility below 1 km. Simulated low visibility procedures suggested.",
+            )
+
+    active_notams = db.query(Notam).filter(Notam.is_active.is_(True), Notam.severity.in_(["warning", "critical"])).all()
+    for notam in active_notams:
+        key = f"notam:{notam.id}"
+        keys.add(key)
+        created += _upsert(
+            db,
+            key=key,
+            severity=notam.severity,
+            category="notam",
+            title=f"Simulated advisory {notam.reference}",
+            message=notam.body[:400],
+        )
+
+    pending = (
+        db.query(ATCInstruction)
+        .filter(ATCInstruction.acknowledged.is_(False),
+                ATCInstruction.created_at < now - timedelta(minutes=30))
+        .all()
+    )
+    for item in pending[:20]:
+        key = f"ack:{item.id}"
+        keys.add(key)
+        created += _upsert(
+            db,
+            key=key,
+            severity="warning",
+            category="atc",
+            title="Instruction not acknowledged",
+            message=f"An instruction from {item.controller_name or 'the controller'} is waiting for acknowledgement.",
+            flight_id=item.flight_id,
+        )
+
+    resolved = _resolve_missing(db, keys)
+    db.flush()
+    return {"created": created, "resolved": resolved, "open": db.query(Alert).filter(Alert.status == "open").count()}
+
+
+def unread_count(db) -> int:
+    return db.query(Alert).filter(Alert.is_read.is_(False), Alert.status == "open").count()
+
+
+def open_alerts(db, limit: int = 50):
+    return (
+        db.query(Alert)
+        .filter(Alert.status == "open")
+        .order_by(Alert.is_read.asc(), Alert.created_at.desc())
+        .limit(limit)
+        .all()
+    )

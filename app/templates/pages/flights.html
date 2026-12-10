@@ -1,0 +1,104 @@
+{% extends 'layouts/base.html' %}
+{% import 'macros/ui.html' as ui %}
+{% from 'partials/flight_table.html' import flight_table with context %}
+{% block title %}Flight Management{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <div class="page__eyebrow">Operations</div>
+      <h1 class="page__title">Flight management</h1>
+      <p class="page__sub">Create, update and track every simulated sector. All times are UTC.</p>
+    </div>
+    <div class="page__actions">
+      <button class="btn btn--primary" type="button" data-modal-open="flight-modal"
+              data-modal-title="New flight"
+              data-modal-action="/api/flights"
+              data-modal-method="POST"
+              data-fill='{{ forms.get("new", {})|tojson }}'>{{ ui.icon('plus', 16) }} Add flight</button>
+      <a class="btn btn--ghost" href="{{ url_for('reports.index') }}">{{ ui.icon('report', 16) }} Reports</a>
+    </div>
+  </div>
+
+  <section class="grid grid--kpi">
+    {{ ui.kpi('Records', counts.total, 'Active, not archived', 'plane') }}
+    {{ ui.kpi('In progress', counts.active, 'Boarding to landing', 'activity', 'ok') }}
+    {{ ui.kpi('Delayed', counts.delayed, 'Needs a new slot', 'clock', 'warn') }}
+    {{ ui.kpi('Cancelled', counts.cancelled, 'Released capacity', 'x', 'danger') }}
+  </section>
+
+  <section class="card">
+    <form class="toolbar" method="get" action="{{ url_for('flights.index') }}">
+      <div class="search">
+        {{ ui.icon('search', 15) }}
+        <input class="input input--sm" type="search" name="q" value="{{ filters.q }}"
+               placeholder="Search flight, airline, airport or gate" aria-label="Search flights">
+      </div>
+      <div class="toolbar__group">
+        <select class="select select--sm" name="status" aria-label="Filter by status" onchange="this.form.submit()">
+          <option value="">All statuses</option>
+          {% for key, label in STATUS_LABELS.items() %}
+            <option value="{{ key }}" {{ 'selected' if filters.status == key }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <select class="select select--sm" name="direction" aria-label="Filter by operation" onchange="this.form.submit()">
+          <option value="">Arrivals &amp; departures</option>
+          <option value="arrival" {{ 'selected' if filters.direction == 'arrival' }}>Arrivals</option>
+          <option value="departure" {{ 'selected' if filters.direction == 'departure' }}>Departures</option>
+        </select>
+        <select class="select select--sm" name="sort" aria-label="Sort flights" onchange="this.form.submit()">
+          <option value="departure" {{ 'selected' if filters.sort == 'departure' }}>Departure ↑</option>
+          <option value="departure_desc" {{ 'selected' if filters.sort == 'departure_desc' }}>Departure ↓</option>
+          <option value="arrival" {{ 'selected' if filters.sort == 'arrival' }}>Arrival ↑</option>
+          <option value="flight_no" {{ 'selected' if filters.sort == 'flight_no' }}>Flight number</option>
+          <option value="airline" {{ 'selected' if filters.sort == 'airline' }}>Airline</option>
+          <option value="updated" {{ 'selected' if filters.sort == 'updated' }}>Last updated</option>
+        </select>
+        <button class="btn btn--sm" type="submit">{{ ui.icon('filter', 14) }} Apply</button>
+        {% if filters.q or filters.status or filters.direction %}
+          <a class="btn btn--sm btn--ghost" href="{{ url_for('flights.index') }}">Clear</a>
+        {% endif %}
+      </div>
+      <div class="toolbar__spacer"></div>
+      <span class="small muted">Showing <span data-filter-count>{{ flights|length }}</span> of {{ total }} records</span>
+    </form>
+
+    {% if flights %}
+      {{ flight_table(flights, forms, runway_map) }}
+    {% else %}
+      {{ ui.empty_state('No flights match the filters', 'Change the filters or add a new simulated flight.', 'plane') }}
+    {% endif %}
+
+    <div class="card__foot">
+      <span class="small muted">Page {{ page }} of {{ pages }}</span>
+      {{ ui.pagination(page, pages, 'flights.index', {'q': filters.q, 'status': filters.status, 'direction': filters.direction, 'sort': filters.sort}) }}
+    </div>
+  </section>
+
+  <p class="small muted">
+    Status changes follow simulated operational rules. Invalid transitions are rejected by the server,
+    not just hidden in the interface.
+  </p>
+</div>
+
+{% include 'partials/flight_modal.html' %}
+
+<dialog class="modal" id="flight-detail" aria-labelledby="flight-detail-title">
+  <div class="modal__head">
+    <div>
+      <h2 class="modal__title" id="flight-detail-title">Flight details</h2>
+      <p class="modal__sub">Live record from the database.</p>
+    </div>
+    <button type="button" class="icon-btn" data-modal-close aria-label="Close dialog">{{ ui.icon('x', 16) }}</button>
+  </div>
+  <div class="modal__body" data-detail-body></div>
+  <div class="modal__foot">
+    <button type="button" class="btn btn--ghost" data-modal-close>Close</button>
+  </div>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/flights.js') }}"></script>
+{% endblock %}

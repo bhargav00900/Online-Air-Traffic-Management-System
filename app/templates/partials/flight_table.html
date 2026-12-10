@@ -1,0 +1,90 @@
+{% import 'macros/ui.html' as ui %}
+
+{% macro flight_table(flights, forms, runway_map, compact=true) %}
+<div class="table-wrap">
+  <table class="table {{ 'table--compact' if compact }}" id="flight-table">
+    <thead>
+      <tr>
+        <th>Flight</th>
+        <th>Route</th>
+        <th>Scheduled</th>
+        <th>Actual</th>
+        <th>Runway</th>
+        <th>Gate</th>
+        <th>Status</th>
+        <th class="text-right">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for flight in flights %}
+        <tr data-row>
+          <td>
+            <div class="strong mono">{{ flight.flight_no }}</div>
+            <div class="tiny muted">{{ flight.airline }} · {{ flight.aircraft_type }}</div>
+          </td>
+          <td>
+            <div class="mono">{{ flight.origin }} <span class="muted">→</span> {{ flight.destination }}</div>
+            <div class="tiny muted">{{ 'Arrival' if flight.direction == 'arrival' else 'Departure' }}</div>
+          </td>
+          <td class="nowrap">
+            <div class="tiny muted">DEP</div>
+            <div class="mono">{{ flight.scheduled_departure|dt }}</div>
+            <div class="tiny muted mt-4">ARR</div>
+            <div class="mono">{{ flight.scheduled_arrival|dt }}</div>
+          </td>
+          <td class="nowrap">
+            <div class="tiny muted">DEP</div>
+            <div class="mono">{{ flight.actual_departure|dt }}</div>
+            <div class="tiny muted mt-4">ARR</div>
+            <div class="mono">{{ flight.actual_arrival|dt }}</div>
+          </td>
+          <td class="mono">{{ runway_map.get(flight.runway_id, '—') }}</td>
+          <td class="mono">{{ flight.gate or '—' }}</td>
+          <td>
+            <div class="col gap-4">
+              {{ ui.status_pill(flight.status) }}
+              {% set next_statuses = ALLOWED_TRANSITIONS.get(flight.status, [])|sort %}
+              {% if next_statuses %}
+                <select class="select select--sm" style="min-width:118px" aria-label="Update status for {{ flight.flight_no }}"
+                        data-status-url="{{ url_for('flights.api_status', flight_id=flight.id) }}"
+                        data-current="{{ flight.status }}">
+                  <option value="{{ flight.status }}">Change to…</option>
+                  {% for status in next_statuses %}
+                    <option value="{{ status }}">{{ STATUS_LABELS[status] }}</option>
+                  {% endfor %}
+                </select>
+              {% endif %}
+            </div>
+          </td>
+          <td>
+            <div class="table__actions">
+              <button class="btn btn--icon btn--ghost" type="button" title="View details"
+                      data-flight-view="{{ flight.id }}" aria-label="View {{ flight.flight_no }}">{{ ui.icon('eye', 15) }}</button>
+              <button class="btn btn--icon btn--ghost" type="button" title="Edit flight"
+                      aria-label="Edit {{ flight.flight_no }}"
+                      data-modal-open="flight-modal"
+                      data-modal-title="Edit {{ flight.flight_no }}"
+                      data-modal-action="/api/flights/{{ flight.id }}"
+                      data-modal-method="PATCH"
+                      data-fill='{{ forms.get(flight.id, {})|tojson }}'>{{ ui.icon('edit', 15) }}</button>
+              <button class="btn btn--icon btn--ghost" type="button" title="Archive flight"
+                      aria-label="Archive {{ flight.flight_no }}"
+                      data-api-action="/api/flights/{{ flight.id }}/archive"
+                      data-method="POST"
+                      data-confirm="Archive {{ flight.flight_no }}? The record stays in the database for reports."
+                      >{{ ui.icon('file', 15) }}</button>
+              {% if current_user.role == 'admin' %}
+                <button class="btn btn--icon btn--danger" type="button" title="Delete flight"
+                        aria-label="Delete {{ flight.flight_no }}"
+                        data-api-action="/api/flights/{{ flight.id }}"
+                        data-method="DELETE"
+                        data-confirm="Delete {{ flight.flight_no }} permanently? This cannot be undone.">{{ ui.icon('trash', 15) }}</button>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}

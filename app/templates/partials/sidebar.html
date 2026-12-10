@@ -1,0 +1,48 @@
+{% import 'macros/ui.html' as ui %}
+<aside class="sidebar" id="sidebar" aria-label="Main navigation">
+  <a class="sidebar__brand" href="{{ url_for('dashboard.index') }}">
+    <span class="brand-mark">{{ ui.icon('radar', 21, 1.9) }}</span>
+    <span class="brand-text">
+      <strong>OATMS</strong>
+      <span>ATC Command</span>
+    </span>
+  </a>
+
+  <nav class="sidebar__nav">
+    {% set groups = [
+      ('Operations', ['dashboard.index', 'flights.index', 'flights.arrivals', 'flights.departures', 'runways.index', 'radar.index']),
+      ('Control', ['atc.index', 'weather.index', 'alerts.index']),
+      ('Insights', ['reports.index', 'logs.index']),
+      ('System', ['admin.index', 'settings.index'])
+    ] %}
+    {% for group_label, endpoints in groups %}
+      {% set group_items = nav_items|selectattr('endpoint', 'in', endpoints)|list %}
+      {% if group_items %}
+        <div class="nav-group-label">{{ group_label }}</div>
+        {% for item in group_items %}
+          <a class="nav-item {{ 'is-active' if item.active }}" href="{{ url_for(item.endpoint) }}"
+             {% if item.active %}aria-current="page"{% endif %} title="{{ item.label }}">
+            <span class="nav-item__icon">{{ ui.icon(item.icon, 18) }}</span>
+            <span class="nav-item__label">{{ item.label }}</span>
+            {% if item.endpoint == 'alerts.index' and unread_alerts %}
+              <span class="nav-item__pill">{{ unread_alerts }}</span>
+            {% endif %}
+          </a>
+        {% endfor %}
+      {% endif %}
+    {% endfor %}
+  </nav>
+
+  <div class="sidebar__foot">
+    <div class="sim-chip" title="All data in OATMS is fictional simulation data.">
+      <span class="dot"></span><span>Simulation mode</span>
+    </div>
+    <form method="post" action="{{ url_for('auth.logout') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="nav-item nav-logout" type="submit" style="width:100%; background:none; border:0; cursor:pointer;">
+        <span class="nav-item__icon">{{ ui.icon('logout', 18) }}</span>
+        <span class="nav-item__label">Sign out</span>
+      </button>
+    </form>
+  </div>
+</aside>

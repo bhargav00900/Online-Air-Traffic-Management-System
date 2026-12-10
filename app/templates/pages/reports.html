@@ -1,0 +1,148 @@
+{% extends 'layouts/base.html' %}
+{% import 'macros/ui.html' as ui %}
+{% block title %}Flight Reports{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <div class="page__eyebrow">Insights</div>
+      <h1 class="page__title">Flight reports</h1>
+      <p class="page__sub">
+        Build a report from current database records, preview it, then download a branded A4 PDF or a CSV file.
+      </p>
+    </div>
+    <div class="page__actions">
+      <a class="btn btn--ghost" href="{{ url_for('reports.csv_export') }}{{ '?' ~ query_string if query_string }}">{{ ui.icon('file', 16) }} CSV</a>
+      <a class="btn btn--primary" href="{{ url_for('reports.pdf') }}{{ '?' ~ query_string if query_string }}">{{ ui.icon('download', 16) }} Download PDF</a>
+    </div>
+  </div>
+
+  <section class="grid grid--kpi">
+    {{ ui.kpi('Records in report', report.summary.total, 'Current filters applied', 'report') }}
+    {{ ui.kpi('Arrivals', report.summary.arrivals, 'Inbound records', 'arrival') }}
+    {{ ui.kpi('Departures', report.summary.departures, 'Outbound records', 'departure') }}
+    {{ ui.kpi('Delayed', report.summary.delayed, 'Delay status', 'clock', 'warn') }}
+    {{ ui.kpi('Cancelled', report.summary.cancelled, 'Cancelled records', 'x', 'danger') }}
+    {{ ui.kpi('With runway', report.summary.with_runway, 'Allocation present', 'runway', 'ok') }}
+  </section>
+
+  <section class="card">
+    <div class="card__head">
+      <h2 class="card__title">{{ ui.icon('filter', 16) }} Report filters</h2>
+      <span class="card__hint">{{ report.title }}</span>
+    </div>
+    <form class="toolbar" method="get" action="{{ url_for('reports.index') }}">
+      <div class="toolbar__group" style="width:100%">
+        <select class="select select--sm" name="preset" aria-label="Report preset">
+          {% for key, label in presets.items() %}
+            <option value="{{ key }}" {{ 'selected' if report.preset == key }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <input class="input input--sm input--mono" name="flight_no" list="report-flight-list" style="max-width:150px"
+               placeholder="Flight no." value="{{ requested.get('flight_no', '') }}" aria-label="Flight number">
+        <datalist id="report-flight-list">
+          {% for number in flight_numbers %}<option value="{{ number }}"></option>{% endfor %}
+        </datalist>
+        <input class="input input--sm" name="airline" style="max-width:150px" placeholder="Airline"
+               value="{{ requested.get('airline', '') }}" aria-label="Airline">
+        <select class="select select--sm" name="status" aria-label="Status">
+          <option value="">Any status</option>
+          {% for key, label in statuses %}
+            <option value="{{ key }}" {{ 'selected' if requested.get('status') == key }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <select class="select select--sm" name="runway" aria-label="Runway">
+          <option value="">Any runway</option>
+          {% for runway in runways %}
+            <option value="{{ runway.ident }}" {{ 'selected' if requested.get('runway') == runway.ident }}>{{ runway.ident }}</option>
+          {% endfor %}
+        </select>
+        <input class="input input--sm" name="date_from" type="date" value="{{ requested.get('date_from', '') }}"
+               aria-label="From date" title="From date">
+        <input class="input input--sm" name="date_to" type="date" value="{{ requested.get('date_to', '') }}"
+               aria-label="To date" title="To date">
+        <label class="checkbox"><input type="checkbox" name="archived" value="1"
+               {{ 'checked' if requested.get('archived') }}> Archived</label>
+        <button class="btn btn--sm btn--primary" type="submit">{{ ui.icon('search', 14) }} Preview</button>
+        <a class="btn btn--sm btn--ghost" href="{{ url_for('reports.index') }}">Reset</a>
+      </div>
+    </form>
+
+    <div class="card__body">
+      <div class="row row--between row--wrap gap-10">
+        <div>
+          <div class="card__title">{{ report.title }}</div>
+          <div class="small muted mt-4">
+            {% for label, value in report.filters %}{{ label }}: <span class="mono">{{ value }}</span>{% if not loop.last %} · {% endif %}{% endfor %}
+          </div>
+        </div>
+        <div class="row gap-6">
+          <a class="btn btn--sm btn--ghost" href="{{ url_for('reports.csv_export') }}{{ '?' ~ query_string if query_string }}">{{ ui.icon('download', 14) }} CSV</a>
+          <a class="btn btn--sm btn--primary" href="{{ url_for('reports.pdf') }}{{ '?' ~ query_string if query_string }}">{{ ui.icon('download', 14) }} PDF</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="card__body--flush table-wrap">
+      <table class="table table--compact">
+        <thead>
+          <tr><th>Flight</th><th>Airline</th><th>Route</th><th>Op</th><th>Sched</th><th>Actual</th><th>Runway</th><th>Gate</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          {% for flight in report.flights[:60] %}
+            <tr data-row>
+              <td class="mono strong">{{ flight.flight_no }}</td>
+              <td class="small">{{ flight.airline }}</td>
+              <td class="mono small">{{ flight.origin }} → {{ flight.destination }}</td>
+              <td class="small">{{ 'ARR' if flight.direction == 'arrival' else 'DEP' }}</td>
+              <td class="mono small">{{ flight.scheduled_departure|dt }}<br>{{ flight.scheduled_arrival|dt }}</td>
+              <td class="mono small">{{ flight.actual_departure|dt }}<br>{{ flight.actual_arrival|dt }}</td>
+              <td class="mono">{{ report.runways.get(flight.runway_id, '—') }}</td>
+              <td class="mono">{{ flight.gate or '—' }}</td>
+              <td>{{ ui.status_pill(flight.status) }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="9">{{ ui.empty_state('No records match the filters', 'Adjust the filters and preview again.', 'report') }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if report.flights|length > 60 %}
+      <div class="card__foot">
+        <span class="small muted">Preview shows the first 60 rows. The PDF and CSV include all {{ report.flights|length }} records.</span>
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <div class="card__head">
+      <h2 class="card__title">{{ ui.icon('list', 16) }} Report history</h2>
+      <span class="card__hint">Every generated file is logged</span>
+    </div>
+    <div class="card__body--flush table-wrap">
+      <table class="table table--compact">
+        <thead><tr><th>Generated</th><th>By</th><th>Report type</th><th>Records</th><th>File name</th></tr></thead>
+        <tbody>
+          {% for row in history %}
+            <tr>
+              <td class="mono small">{{ row.created_at|dt }}</td>
+              <td class="small">{{ row.generated_by_name }}</td>
+              <td><span class="badge-soft">{{ row.report_type }}</span></td>
+              <td class="mono">{{ row.record_count }}</td>
+              <td class="mono small">{{ row.filename }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="5">{{ ui.empty_state('No reports generated yet', 'Download a PDF to start the history.', 'report') }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <p class="small muted">
+    PDF layout: A4 landscape, repeated table headers, automatic page breaks, page numbers, controller name
+    and the educational simulation disclaimer.
+  </p>
+</div>
+{% endblock %}

@@ -1,0 +1,33 @@
+# Render Blueprint for OATMS (free tier friendly).
+# Apply with: Render dashboard -> New -> Blueprint -> select this repository.
+services:
+  - type: web
+    name: oatms
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: "pip install --upgrade pip && pip install -r requirements.txt"
+    startCommand: "gunicorn wsgi:app --workers 2 --threads 4 --timeout 90 --bind 0.0.0.0:$PORT"
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: AUTH_MODE
+        value: supabase
+      - key: COOKIE_SECURE
+        value: "1"
+      - key: SEED_DEMO_DATA
+        value: "1"
+      - key: APP_BASE_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false

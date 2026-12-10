@@ -1,0 +1,159 @@
+{% extends 'layouts/base.html' %}
+{% import 'macros/ui.html' as ui %}
+{% block title %}Settings{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <div class="page__eyebrow">Account</div>
+      <h1 class="page__title">Profile &amp; settings</h1>
+      <p class="page__sub">Manage your profile, password and display preferences.</p>
+    </div>
+    <div class="page__actions">
+      <span class="badge-soft">{{ 'Administrator' if profile.role == 'admin' else 'ATC Controller' }}</span>
+    </div>
+  </div>
+
+  <section class="grid grid--2">
+    <div class="card">
+      <div class="card__head">
+        <h2 class="card__title">{{ ui.icon('user', 16) }} Profile</h2>
+        <span class="card__hint">Joined {{ profile.created_at|dt }}</span>
+      </div>
+      <div class="card__body">
+        <div class="row gap-14" style="margin-bottom:16px">
+          <span class="avatar" style="width:48px;height:48px;font-size:16px">{{ profile.full_name|initials }}</span>
+          <div>
+            <div class="strong">{{ profile.full_name }}</div>
+            <div class="small muted mono">@{{ profile.username }}</div>
+            <div class="small muted">{{ profile.email }}</div>
+          </div>
+        </div>
+
+        <form data-api-form="/api/profile" data-method="PATCH" data-success="Profile updated.">
+          <div class="form-grid">
+            <div class="field" data-field="full_name">
+              <label class="label" for="p-name">Full name</label>
+              <input class="input" id="p-name" name="full_name" value="{{ profile.full_name }}" required>
+              <span class="error-text" data-error-for="full_name"></span>
+            </div>
+            <div class="field" data-field="username">
+              <label class="label" for="p-username">Username</label>
+              <input class="input input--mono" id="p-username" name="username" value="{{ profile.username }}" required>
+              <span class="help">4–24 characters, letters and numbers only.</span>
+              <span class="error-text" data-error-for="username"></span>
+            </div>
+            <div class="field field--full">
+              <label class="label" for="p-email">Email address</label>
+              <input class="input" id="p-email" value="{{ profile.email }}" disabled>
+              <span class="help">
+                Email changes are handled by {{ 'Supabase Auth' if auth_mode == 'supabase' else 'the local account store' }}
+                and cannot be edited here.
+              </span>
+            </div>
+          </div>
+          <div class="row mt-12" style="justify-content:flex-end">
+            <button class="btn btn--primary" type="submit">{{ ui.icon('check', 15) }} Save profile</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card__head">
+        <h2 class="card__title">{{ ui.icon('lock', 16) }} Password</h2>
+        <span class="card__hint">Passwords are never displayed</span>
+      </div>
+      <div class="card__body">
+        <form data-api-form="/api/profile/password" data-method="POST" data-success="Password updated.">
+          <div class="form-grid">
+            <div class="field field--full" data-field="current_password">
+              <label class="label" for="pw-current">Current password</label>
+              <div class="input-group">
+                <input class="input" id="pw-current" name="current_password" type="password" autocomplete="current-password" required>
+                <button class="input-group__btn" type="button" data-toggle-password="pw-current" aria-label="Show password">{{ ui.icon('eye', 17) }}</button>
+              </div>
+              <span class="error-text" data-error-for="current_password"></span>
+            </div>
+            <div class="field" data-field="new_password">
+              <label class="label" for="pw-new">New password</label>
+              <div class="input-group">
+                <input class="input" id="pw-new" name="new_password" type="password" autocomplete="new-password" required>
+                <button class="input-group__btn" type="button" data-toggle-password="pw-new" aria-label="Show password">{{ ui.icon('eye', 17) }}</button>
+              </div>
+              <span class="error-text" data-error-for="new_password"></span>
+            </div>
+            <div class="field" data-field="confirm_password">
+              <label class="label" for="pw-confirm">Confirm new password</label>
+              <input class="input" id="pw-confirm" name="confirm_password" type="password" autocomplete="new-password" required>
+              <span class="error-text" data-error-for="confirm_password"></span>
+            </div>
+          </div>
+          <div class="row mt-12" style="justify-content:flex-end">
+            <button class="btn btn--primary" type="submit">{{ ui.icon('shield', 15) }} Update password</button>
+          </div>
+        </form>
+        <p class="tiny muted mt-12">
+          {% if auth_mode == 'supabase' %}
+            Passwords are stored and verified by Supabase Auth. OATMS never stores password hashes in its own tables.
+          {% else %}
+            Offline demo mode uses scrypt password hashing through Werkzeug. Raw passwords are never stored.
+          {% endif %}
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid grid--2">
+    <div class="card">
+      <div class="card__head"><h2 class="card__title">{{ ui.icon('settings', 16) }} Display preferences</h2></div>
+      <div class="card__body">
+        <form data-api-form="/api/prefs" data-method="PATCH" data-success="Preferences saved.">
+          <div class="form-grid">
+            <div class="field">
+              <label class="label" for="pref-theme">Theme</label>
+              <select class="select" id="pref-theme" name="theme">
+                <option value="dark" {{ 'selected' if prefs_theme == 'dark' }}>Dark command centre</option>
+                <option value="light" {{ 'selected' if prefs_theme == 'light' }}>Light</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="label" for="pref-time">Time display</label>
+              <select class="select" id="pref-time" name="time_format">
+                <option value="24h" {{ 'selected' if prefs_time_format == '24h' }}>24-hour (UTC)</option>
+                <option value="12h" {{ 'selected' if prefs_time_format == '12h' }}>12-hour</option>
+              </select>
+            </div>
+            <div class="field field--full">
+              <span class="help">Your theme is saved to your account and reused on every device after sign-in.</span>
+              <span class="error-text" data-error-for="theme"></span>
+            </div>
+          </div>
+          <div class="row mt-12" style="justify-content:flex-end">
+            <button class="btn btn--primary" type="submit">Save preferences</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card__head"><h2 class="card__title">{{ ui.icon('shield', 16) }} Session</h2></div>
+      <div class="card__body">
+        <div class="stat-line"><span>Account</span><span class="mono">{{ profile.username }}</span></div>
+        <div class="stat-line"><span>Role</span><span>{{ 'Administrator' if profile.role == 'admin' else 'ATC Controller' }}</span></div>
+        <div class="stat-line"><span>Created</span><span>{{ profile.created_at|dt }}</span></div>
+        <div class="stat-line"><span>Last sign-in</span><span>{{ profile.last_login_at|dt }}</span></div>
+        <div class="stat-line"><span>Authentication</span><span>{{ 'Supabase Auth' if auth_mode == 'supabase' else 'Local secure session' }}</span></div>
+        <div class="stat-line"><span>Timezone</span><span>All stored times are UTC</span></div>
+        <form method="post" action="{{ url_for('auth.logout') }}" class="mt-12">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn--danger btn--block" type="submit">{{ ui.icon('logout', 15) }} Sign out of this device</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <p class="small muted">OATMS is an educational simulation. Do not use it for real aircraft operations.</p>
+</div>
+{% endblock %}

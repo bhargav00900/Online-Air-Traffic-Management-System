@@ -1,0 +1,128 @@
+{% extends 'layouts/base.html' %}
+{% import 'macros/ui.html' as ui %}
+{% from 'partials/flight_table.html' import flight_table with context %}
+{% block title %}{{ title }}{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <div class="page__eyebrow">{{ 'Inbound traffic' if mode == 'arrival' else 'Outbound traffic' }}</div>
+      <h1 class="page__title">{{ title }}</h1>
+      <p class="page__sub">{{ subtitle }} Times are UTC and come from the same flight database as every other board.</p>
+    </div>
+    <div class="page__actions">
+      <a class="btn btn--ghost" href="{{ url_for('flights.index') }}">{{ ui.icon('plane', 16) }} All flights</a>
+      <a class="btn btn--primary" href="{{ url_for('radar.index') }}">{{ ui.icon('radar', 16) }} Open radar</a>
+    </div>
+  </div>
+
+  <section class="grid grid--kpi">
+    {{ ui.kpi('Matching flights', counts.total, 'Shared flight database', 'plane') }}
+    {{ ui.kpi('In progress', counts.active, 'Active phases', 'activity', 'ok') }}
+    {{ ui.kpi('Delayed', counts.delayed, 'Check the delay board', 'clock', 'warn') }}
+    {{ ui.kpi('Cancelled', counts.cancelled, 'Slots released', 'x', 'danger') }}
+  </section>
+
+  <section class="grid grid--sidebar-right">
+    <div class="card">
+      <form class="toolbar" method="get">
+        <div class="search">
+          {{ ui.icon('search', 15) }}
+          <input class="input input--sm" type="search" name="q" value="{{ filters.q }}"
+                 placeholder="Search flight, airline or airport" aria-label="Search {{ title|lower }}">
+        </div>
+        <div class="toolbar__group">
+          <select class="select select--sm" name="status" aria-label="Filter status" onchange="this.form.submit()">
+            <option value="">All statuses</option>
+            {% for key, label in STATUS_LABELS.items() %}
+              <option value="{{ key }}" {{ 'selected' if filters.status == key }}>{{ label }}</option>
+            {% endfor %}
+          </select>
+          <select class="select select--sm" name="sort" aria-label="Sort records" onchange="this.form.submit()">
+            <option value="{{ 'arrival' if mode == 'arrival' else 'departure' }}"
+                    {{ 'selected' if filters.sort in ['arrival', 'departure'] }}>Chronological ↑</option>
+            <option value="{{ 'arrival_desc' if mode == 'arrival' else 'departure_desc' }}"
+                    {{ 'selected' if filters.sort in ['arrival_desc', 'departure_desc'] }}>Chronological ↓</option>
+            <option value="flight_no" {{ 'selected' if filters.sort == 'flight_no' }}>Flight number</option>
+            <option value="status" {{ 'selected' if filters.sort == 'status' }}>Status</option>
+            <option value="updated" {{ 'selected' if filters.sort == 'updated' }}>Last updated</option>
+          </select>
+          <button class="btn btn--sm" type="submit">{{ ui.icon('filter', 14) }} Apply</button>
+          <a class="btn btn--sm btn--ghost" href="{{ request.path }}">{{ ui.icon('refresh', 14) }} Reset</a>
+        </div>
+      </form>
+
+      {% if flights %}
+        {{ flight_table(flights, forms, runway_map) }}
+      {% else %}
+        {{ ui.empty_state('No records for this board', 'Add a flight and set its operation accordingly.', 'plane') }}
+      {% endif %}
+
+      <div class="card__foot">
+        <span class="small muted">Page {{ page }} of {{ pages }} · {{ total }} records</span>
+        {{ ui.pagination(page, pages, 'flights.arrivals' if mode == 'arrival' else 'flights.departures', {'q': filters.q, 'status': filters.status, 'sort': filters.sort}) }}
+      </div>
+    </div>
+
+    <div class="col" style="gap:16px">
+      <div class="card">
+        <div class="card__head">
+          <h2 class="card__title">{{ ui.icon('clock', 16) }} Next {{ 'arrivals' if mode == 'arrival' else 'departures' }}</h2>
+        </div>
+        <div class="card__body--flush">
+          <div class="list">
+            {% for flight in today_board %}
+              <div class="list__item">
+                <span class="list__marker mono">{{ (flight.scheduled_arrival if mode == 'arrival' else flight.scheduled_departure)|hm }}</span>
+                <div class="list__body">
+                  <div class="list__title">{{ flight.flight_no }}</div>
+                  <div class="list__meta">
+                    {{ flight.origin if mode == 'arrival' else flight.destination }} · {{ flight.airline }}
+                  </div>
+                </div>
+                <span class="list__aside">{{ ui.status_pill(flight.status) }}</span>
+              </div>
+            {% else %}
+              {{ ui.empty_state('Board is empty', 'No records for this board.', 'plane') }}
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card__head"><h2 class="card__title">{{ ui.icon('runway', 16) }} Assigned runways</h2></div>
+        <div class="card__body">
+          {% for runway in runways %}
+            <div class="stat-line">
+              <span class="mono">{{ runway.ident }}</span>
+              <span>{{ RUNWAY_LABELS.get(runway.status, runway.status|title) }}</span>
+            </div>
+          {% else %}
+            <p class="small muted">No runways configured.</p>
+          {% endfor %}
+          <a class="btn btn--sm btn--block mt-12" href="{{ url_for('runways.index') }}">Runway management</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+{% include 'partials/flight_modal.html' %}
+
+<dialog class="modal" id="flight-detail" aria-labelledby="flight-detail-title">
+  <div class="modal__head">
+    <div>
+      <h2 class="modal__title" id="flight-detail-title">Flight details</h2>
+      <p class="modal__sub">Live record from the database.</p>
+    </div>
+    <button type="button" class="icon-btn" data-modal-close aria-label="Close dialog">{{ ui.icon('x', 16) }}</button>
+  </div>
+  <div class="modal__body" data-detail-body></div>
+  <div class="modal__foot"><button type="button" class="btn btn--ghost" data-modal-close>Close</button></div>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/flights.js') }}"></script>
+{% endblock %}

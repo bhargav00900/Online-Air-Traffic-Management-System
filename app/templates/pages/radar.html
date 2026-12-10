@@ -1,0 +1,80 @@
+{% extends 'layouts/base.html' %}
+{% import 'macros/ui.html' as ui %}
+{% block title %}Air Traffic Radar{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <div class="page__eyebrow">Surveillance simulation</div>
+      <h1 class="page__title">Air traffic radar</h1>
+      <p class="page__sub">
+        Simulated approach radar for PBL Skyport (PBLX). Track positions are derived from the flight
+        database and move in a local animation loop — no live surveillance feed is connected.
+      </p>
+    </div>
+    <div class="page__actions">
+      <button class="btn btn--ghost btn--sm" type="button" data-radar-play>{{ ui.icon('pause', 15) }} Pause</button>
+      <button class="btn btn--ghost btn--sm" type="button" data-radar-reset>{{ ui.icon('rotate', 15) }} Reset</button>
+      <button class="btn btn--primary btn--sm" type="button" data-radar-reload>{{ ui.icon('refresh', 15) }} Reload tracks</button>
+    </div>
+  </div>
+
+  <div class="radar-layout">
+    <div class="radar-stage" data-radar data-runways='{{ runways|tojson }}'>
+      <span class="radar-badge"><span class="dot"></span> Simulation mode</span>
+      <canvas data-radar-canvas aria-label="Simulated radar display"></canvas>
+      <div class="radar-zoom">
+        <button class="icon-btn" type="button" data-radar-zoom="in" aria-label="Zoom in">{{ ui.icon('zoom-in', 17) }}</button>
+        <button class="icon-btn" type="button" data-radar-zoom="out" aria-label="Zoom out">{{ ui.icon('zoom-out', 17) }}</button>
+      </div>
+    </div>
+
+    <div class="radar-side">
+      <div class="card">
+        <div class="card__head">
+          <h2 class="card__title">{{ ui.icon('plane', 16) }} Tracked aircraft</h2>
+          <span class="card__hint" data-track-count>—</span>
+        </div>
+        <div class="card__body--flush">
+          <div class="track-list" data-track-list>
+            <div class="list__item"><span class="skeleton skel-line" style="width:100%"></span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card__head"><h2 class="card__title">{{ ui.icon('info', 16) }} Selected track</h2></div>
+        <div class="card__body" data-track-detail>
+          <p class="small muted">Select an aircraft marker or a row in the track list to view its simulated data.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card__head"><h2 class="card__title">{{ ui.icon('gauge', 16) }} Display</h2></div>
+        <div class="card__body">
+          <div class="stat-line"><span>Range</span><span data-radar-range>50 NM</span></div>
+          <div class="stat-line"><span>Sweep</span><span data-radar-sweep>Running</span></div>
+          <div class="stat-line"><span>Positions</span><span>Derived from flight records</span></div>
+          <div class="stat-line"><span>Data source</span><span class="text-warn">Simulated</span></div>
+          <div class="legend mt-12" style="gap:10px">
+            <span class="legend__item"><span class="legend__swatch" style="background:var(--accent)"></span> Departure</span>
+            <span class="legend__item"><span class="legend__swatch" style="background:var(--warn)"></span> Arrival</span>
+            <span class="legend__item"><span class="legend__swatch" style="background:var(--danger)"></span> Priority</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="form-alert form-alert--info">
+    {{ ui.icon('info', 16) }}
+    <span>SIMULATION MODE. Radar positions are fictional and generated for education. OATMS is not
+      certified for air traffic control and must never be used for real aircraft operations.</span>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/radar.js') }}"></script>
+{% endblock %}

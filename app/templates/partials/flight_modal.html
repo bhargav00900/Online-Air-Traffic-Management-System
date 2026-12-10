@@ -1,0 +1,125 @@
+{% import 'macros/ui.html' as ui %}
+{# Shared add/edit flight dialog. Expects `runways` in the template context. #}
+<dialog class="modal modal--wide" id="flight-modal" aria-labelledby="flight-modal-title">
+  <div class="modal__head">
+    <div>
+      <h2 class="modal__title" id="flight-modal-title">Flight record</h2>
+      <p class="modal__sub">All times are UTC. Records are fictional simulation data.</p>
+    </div>
+    <button type="button" class="icon-btn" data-modal-close aria-label="Close dialog">{{ ui.icon('x', 16) }}</button>
+  </div>
+  <form data-api-form="/api/flights" data-method="POST" data-success="Flight saved." novalidate>
+    <div class="modal__body">
+      <div class="form-grid">
+        <div class="field" data-field="flight_no">
+          <label class="label" for="m-flight_no">Flight number</label>
+          <input class="input input--mono" id="m-flight_no" name="flight_no" placeholder="OAT418" required>
+          <span class="error-text" data-error-for="flight_no"></span>
+        </div>
+        <div class="field" data-field="airline">
+          <label class="label" for="m-airline">Airline</label>
+          <input class="input" id="m-airline" name="airline" placeholder="Orion Atlantic" required>
+          <span class="error-text" data-error-for="airline"></span>
+        </div>
+        <div class="field" data-field="aircraft_type">
+          <label class="label" for="m-aircraft_type">Aircraft type</label>
+          <input class="input" id="m-aircraft_type" name="aircraft_type" placeholder="A320" list="aircraft-list">
+          <datalist id="aircraft-list">
+            <option value="A320"></option><option value="A321"></option><option value="A332"></option>
+            <option value="B738"></option><option value="B77F"></option><option value="E195"></option>
+            <option value="AT72"></option><option value="AT76"></option>
+          </datalist>
+          <span class="error-text" data-error-for="aircraft_type"></span>
+        </div>
+        <div class="field" data-field="direction">
+          <label class="label" for="m-direction">Operation</label>
+          <select class="select" id="m-direction" name="direction">
+            <option value="departure">Departure</option>
+            <option value="arrival">Arrival</option>
+          </select>
+          <span class="error-text" data-error-for="direction"></span>
+        </div>
+        <div class="field" data-field="origin">
+          <label class="label" for="m-origin">Origin</label>
+          <input class="input input--mono" id="m-origin" name="origin" list="airport-list" placeholder="PBLX" required>
+          <span class="error-text" data-error-for="origin"></span>
+        </div>
+        <div class="field" data-field="destination">
+          <label class="label" for="m-destination">Destination</label>
+          <input class="input input--mono" id="m-destination" name="destination" list="airport-list" placeholder="DEL" required>
+          <span class="error-text" data-error-for="destination"></span>
+        </div>
+        <datalist id="airport-list">
+          {% for airport in airports %}<option value="{{ airport.icao }}">{{ airport.name }}</option>{% endfor %}
+        </datalist>
+
+        <div class="field" data-field="scheduled_departure">
+          <label class="label" for="m-scheduled_departure">Scheduled departure (UTC)</label>
+          <input class="input" id="m-scheduled_departure" name="scheduled_departure" type="datetime-local">
+          <span class="error-text" data-error-for="scheduled_departure"></span>
+        </div>
+        <div class="field" data-field="scheduled_arrival">
+          <label class="label" for="m-scheduled_arrival">Scheduled arrival (UTC)</label>
+          <input class="input" id="m-scheduled_arrival" name="scheduled_arrival" type="datetime-local">
+          <span class="error-text" data-error-for="scheduled_arrival"></span>
+        </div>
+        <div class="field" data-field="actual_departure">
+          <label class="label" for="m-actual_departure">Actual departure (UTC)</label>
+          <input class="input" id="m-actual_departure" name="actual_departure" type="datetime-local">
+          <span class="error-text" data-error-for="actual_departure"></span>
+        </div>
+        <div class="field" data-field="actual_arrival">
+          <label class="label" for="m-actual_arrival">Actual arrival (UTC)</label>
+          <input class="input" id="m-actual_arrival" name="actual_arrival" type="datetime-local">
+          <span class="error-text" data-error-for="actual_arrival"></span>
+        </div>
+
+        <div class="field" data-field="runway_id">
+          <label class="label" for="m-runway_id">Runway</label>
+          <select class="select" id="m-runway_id" name="runway_id">
+            <option value="">Not assigned</option>
+            {% for runway in runways %}
+              <option value="{{ runway.id }}">{{ runway.ident }} · {{ RUNWAY_LABELS.get(runway.status, runway.status) }}</option>
+            {% endfor %}
+          </select>
+          <span class="help">Runway conflicts are checked on the server.</span>
+          <span class="error-text" data-error-for="runway_id"></span>
+        </div>
+        <div class="field" data-field="gate">
+          <label class="label" for="m-gate">Gate / stand</label>
+          <input class="input" id="m-gate" name="gate" placeholder="A12">
+          <span class="error-text" data-error-for="gate"></span>
+        </div>
+        <div class="field" data-field="altitude_ft">
+          <label class="label" for="m-altitude_ft">Simulated altitude (ft)</label>
+          <input class="input input--mono" id="m-altitude_ft" name="altitude_ft" type="number" min="0" max="60000" value="0">
+          <span class="error-text" data-error-for="altitude_ft"></span>
+        </div>
+        <div class="field" data-field="speed_kts">
+          <label class="label" for="m-speed_kts">Simulated speed (kt)</label>
+          <input class="input input--mono" id="m-speed_kts" name="speed_kts" type="number" min="0" max="900" value="0">
+          <span class="error-text" data-error-for="speed_kts"></span>
+        </div>
+        <div class="field" data-field="status">
+          <label class="label" for="m-status">Status</label>
+          <select class="select" id="m-status" name="status">
+            {% for key, label in STATUS_LABELS.items() %}
+              <option value="{{ key }}">{{ label }}</option>
+            {% endfor %}
+          </select>
+          <span class="help">Status changes follow the simulation rules.</span>
+          <span class="error-text" data-error-for="status"></span>
+        </div>
+        <div class="field field--full" data-field="remarks">
+          <label class="label" for="m-remarks">Remarks</label>
+          <textarea class="textarea" id="m-remarks" name="remarks" placeholder="Operational notes for this simulated flight."></textarea>
+          <span class="error-text" data-error-for="remarks"></span>
+        </div>
+      </div>
+    </div>
+    <div class="modal__foot">
+      <button type="button" class="btn btn--ghost" data-modal-close>Cancel</button>
+      <button type="submit" class="btn btn--primary">{{ ui.icon('check', 16) }} Save flight</button>
+    </div>
+  </form>
+</dialog>
