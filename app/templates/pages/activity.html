@@ -23,7 +23,7 @@
                placeholder="Search actor, action or details" aria-label="Search activity">
       </div>
       <div class="toolbar__group">
-        <select class="select select--sm" name="entity" aria-label="Filter entity" onchange="this.form.submit()">
+        <select class="select select--sm" name="entity" aria-label="Filter entity" data-auto-submit>
           <option value="">All entities</option>
           {% for entity in entities %}
             <option value="{{ entity }}" {{ 'selected' if filters.entity == entity }}>{{ entity.replace('_', ' ')|title }}</option>

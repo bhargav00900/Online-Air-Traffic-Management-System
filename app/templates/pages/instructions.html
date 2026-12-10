@@ -35,13 +35,13 @@
                placeholder="Search text or flight number" aria-label="Search instructions">
       </div>
       <div class="toolbar__group">
-        <select class="select select--sm" name="category" aria-label="Filter category" onchange="this.form.submit()">
+        <select class="select select--sm" name="category" aria-label="Filter category" data-auto-submit>
           <option value="">All categories</option>
           {% for key, label in CATEGORY_LABELS.items() %}
             <option value="{{ key }}" {{ 'selected' if filters.category == key }}>{{ label }}</option>
           {% endfor %}
         </select>
-        <select class="select select--sm" name="ack" aria-label="Filter acknowledgement" onchange="this.form.submit()">
+        <select class="select select--sm" name="ack" aria-label="Filter acknowledgement" data-auto-submit>
           <option value="">All states</option>
           <option value="pending" {{ 'selected' if filters.ack == 'pending' }}>Pending</option>
           <option value="acknowledged" {{ 'selected' if filters.ack == 'acknowledged' }}>Acknowledged</option>

@@ -36,18 +36,18 @@
                placeholder="Search flight, airline, airport or gate" aria-label="Search flights">
       </div>
       <div class="toolbar__group">
-        <select class="select select--sm" name="status" aria-label="Filter by status" onchange="this.form.submit()">
+        <select class="select select--sm" name="status" aria-label="Filter by status" data-auto-submit>
           <option value="">All statuses</option>
           {% for key, label in STATUS_LABELS.items() %}
             <option value="{{ key }}" {{ 'selected' if filters.status == key }}>{{ label }}</option>
           {% endfor %}
         </select>
-        <select class="select select--sm" name="direction" aria-label="Filter by operation" onchange="this.form.submit()">
+        <select class="select select--sm" name="direction" aria-label="Filter by operation" data-auto-submit>
           <option value="">Arrivals &amp; departures</option>
           <option value="arrival" {{ 'selected' if filters.direction == 'arrival' }}>Arrivals</option>
           <option value="departure" {{ 'selected' if filters.direction == 'departure' }}>Departures</option>
         </select>
-        <select class="select select--sm" name="sort" aria-label="Sort flights" onchange="this.form.submit()">
+        <select class="select select--sm" name="sort" aria-label="Sort flights" data-auto-submit>
           <option value="departure" {{ 'selected' if filters.sort == 'departure' }}>Departure ↑</option>
           <option value="departure_desc" {{ 'selected' if filters.sort == 'departure_desc' }}>Departure ↓</option>
           <option value="arrival" {{ 'selected' if filters.sort == 'arrival' }}>Arrival ↑</option>

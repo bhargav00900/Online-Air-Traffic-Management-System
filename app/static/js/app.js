@@ -320,6 +320,15 @@
     });
   });
 
+  /* -------------------------------------------------- Auto-submitting filters */
+  document.querySelectorAll('[data-auto-submit]').forEach(function (control) {
+    control.addEventListener('change', function () {
+      var form = control.form;
+      if (!form) { return; }
+      if (typeof form.requestSubmit === 'function') { form.requestSubmit(); } else { form.submit(); }
+    });
+  });
+
   /* ------------------------------------------------------- Client-side filter */
   document.querySelectorAll('[data-table-filter]').forEach(function (input) {
     var table = document.querySelector(input.dataset.tableFilter);

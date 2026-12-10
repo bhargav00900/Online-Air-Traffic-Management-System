@@ -33,13 +33,13 @@
                  placeholder="Search flight, airline or airport" aria-label="Search {{ title|lower }}">
         </div>
         <div class="toolbar__group">
-          <select class="select select--sm" name="status" aria-label="Filter status" onchange="this.form.submit()">
+          <select class="select select--sm" name="status" aria-label="Filter status" data-auto-submit>
             <option value="">All statuses</option>
             {% for key, label in STATUS_LABELS.items() %}
               <option value="{{ key }}" {{ 'selected' if filters.status == key }}>{{ label }}</option>
             {% endfor %}
           </select>
-          <select class="select select--sm" name="sort" aria-label="Sort records" onchange="this.form.submit()">
+          <select class="select select--sm" name="sort" aria-label="Sort records" data-auto-submit>
             <option value="{{ 'arrival' if mode == 'arrival' else 'departure' }}"
                     {{ 'selected' if filters.sort in ['arrival', 'departure'] }}>Chronological ↑</option>
             <option value="{{ 'arrival_desc' if mode == 'arrival' else 'departure_desc' }}"

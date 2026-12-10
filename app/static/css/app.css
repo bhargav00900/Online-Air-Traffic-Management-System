@@ -455,7 +455,7 @@ body.is-collapsed .nav-logout { justify-content: center; }
 
 /* Grid ------------------------------------------------------------------ */
 .grid { display: grid; gap: 16px; }
-.grid--kpi { grid-template-columns: repeat(auto-fit, minmax(172px, 1fr)); gap: 12px; }
+.grid--kpi { grid-template-columns: repeat(auto-fit, minmax(158px, 1fr)); gap: 12px; }
 .grid--2 { grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); }
 .grid--3 { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
 .grid--sidebar-right { grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); }

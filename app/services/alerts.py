@@ -204,13 +204,18 @@ def scan(db) -> dict:
     for item in pending[:20]:
         key = f"ack:{item.id}"
         keys.add(key)
+        linked = db.get(Flight, item.flight_id)
+        label = linked.flight_no if linked else "A flight"
         created += _upsert(
             db,
             key=key,
             severity="warning",
             category="atc",
-            title="Instruction not acknowledged",
-            message=f"An instruction from {item.controller_name or 'the controller'} is waiting for acknowledgement.",
+            title=f"{label}: instruction not acknowledged",
+            message=(
+                f"A {item.category.replace('_', ' ')} issued by {item.controller_name or 'the controller'} "
+                f"has not been acknowledged for more than 30 minutes."
+            ),
             flight_id=item.flight_id,
         )
 
