@@ -8,11 +8,13 @@ from datetime import datetime, timedelta
 from functools import wraps
 
 from flask import current_app, g, jsonify, redirect, request, session, url_for
+from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import supabase_auth
 from .db import session_scope
 from .models import ROLES, PasswordReset, Profile, UserPreference, utcnow
+from .rate_limit import clear as clear_attempts
 from .rate_limit import hit
 from .utils import initials
 from .validators import normalise_email, normalise_username
@@ -169,6 +171,50 @@ def ensure_email_free(db, email: str) -> None:
         )
 
 
+def _supabase_profile(db, supa_id: str, *, username: str, email: str, full_name: str) -> Profile:
+    """Reuse the profile row that the Supabase trigger already created.
+
+    `handle_new_auth_user()` in supabase/migrations/0001_init.sql inserts a
+    profiles row for every new auth user. The backend must therefore claim that
+    row instead of inserting a second one. The insert below is only a fallback
+    for a project that did not install the trigger.
+    """
+    profile = db.get(Profile, supa_id) if supa_id else None
+    if profile is None:
+        profile = db.query(Profile).filter(Profile.email == email).first()
+
+    if profile is None:
+        values = {
+            "username": username,
+            "email": email,
+            "full_name": full_name,
+            "role": "controller",
+            "auth_provider": "supabase",
+        }
+        if supa_id:
+            values["id"] = supa_id
+        profile = Profile(**values)
+        db.add(profile)
+    else:
+        profile.username = username
+        profile.email = email
+        profile.full_name = full_name
+        profile.auth_provider = "supabase"
+        profile.updated_at = utcnow()
+
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise AuthProblem(
+            "This username or Gmail address was just taken. Please choose another.", "username", 409
+        ) from exc
+
+    if db.get(UserPreference, profile.id) is None:
+        db.add(UserPreference(user_id=profile.id, theme="dark"))
+    return profile
+
+
 def register_user(*, full_name: str, username: str, email: str, password: str, ip: str) -> dict:
     """Create an account. New accounts always receive the restricted role."""
     allowed, retry = hit(f"register:{ip}", 10, 3600)
@@ -195,28 +241,19 @@ def register_user(*, full_name: str, username: str, email: str, password: str, i
                 raise AuthProblem(exc.message, field, 400) from exc
 
             supa_user = result.get("user") or result
-            supa_id = (supa_user.get("id") or "").replace("-", "")[:32]
-            payload = {
-                "username": username,
-                "email": email,
-                "full_name": full_name,
-                "role": "controller",
-                "auth_provider": "supabase",
-            }
-            if supa_id:
-                payload["id"] = supa_id
-            profile = Profile(**payload)
-            db.add(profile)
-            db.flush()
-            db.add(UserPreference(user_id=profile.id, theme="dark"))
-            supabase_auth.admin_create_profile_row(
-                {
-                    "id": profile.id,
-                    "username": username,
-                    "email": email,
-                    "full_name": full_name,
-                    "role": "controller",
-                }
+            identities = supa_user.get("identities")
+            # Supabase hides existing accounts when email confirmation is on and
+            # answers 200 with an empty identity list. No auth user was created,
+            # so creating a profile here would lock the address out for good.
+            if not supa_user.get("id") or identities == []:
+                raise AuthProblem(
+                    "An account may already exist with this email. Try signing in or recovering your account.",
+                    "email",
+                    409,
+                )
+            supa_id = str(supa_user["id"]).replace("-", "")[:32]
+            profile = _supabase_profile(
+                db, supa_id, username=username, email=email, full_name=full_name
             )
             return {
                 "pending_confirmation": not bool(result.get("access_token")),
@@ -261,17 +298,31 @@ def authenticate(identifier: str, password: str, ip: str, remember: bool = False
                 profile = db.query(Profile).filter(Profile.email == normalise_email(identifier)).first()
 
         mode = current_app.config["AUTH_MODE"]
+        tokens = None
         if mode == "supabase" and supabase_auth.is_configured():
             if not profile:
                 raise AuthProblem("Incorrect username/email or password.", None, 401)
+            if not profile.is_active:
+                raise AuthProblem("This account is disabled. Contact an administrator.", None, 403)
             try:
                 result = supabase_auth.sign_in(profile.email, password)
             except supabase_auth.AuthError as exc:
                 hint = " Don't have an account? Create a new account first."
                 raise AuthProblem(exc.message + hint, None, 401) from exc
-            session["access_token"] = result.get("access_token")
-            session["refresh_token"] = result.get("refresh_token")
-            session["token_exp"] = int(utcnow().timestamp()) + int(result.get("expires_in") or 3600)
+            tokens = result
+            supa_id = str((result.get("user") or {}).get("id") or "").replace("-", "")[:32]
+            if supa_id and supa_id != profile.id:
+                # The auth account was replaced (for example by a manual fix in
+                # the Supabase dashboard). Follow the linked profile instead.
+                linked = db.get(Profile, supa_id)
+                if linked is None or not linked.is_active:
+                    current_app.logger.error(
+                        "Supabase user %s has no active profile row; check the signup trigger.", supa_id
+                    )
+                    raise AuthProblem(
+                        "This account is not linked to a profile. Contact an administrator.", None, 403
+                    )
+                profile = linked
         else:
             if not profile or not verify_password(profile.password_hash, password):
                 hint = " Don't have an account? Create a new account first."
@@ -279,9 +330,17 @@ def authenticate(identifier: str, password: str, ip: str, remember: bool = False
             if not profile.is_active:
                 raise AuthProblem("This account is disabled. Contact an administrator.", None, 403)
 
+        # A successful sign-in must not count towards the lockout budget, or a
+        # shared office IP locks itself out after a few normal sign-ins.
+        clear_attempts(f"login:{ip}")
         profile.last_login_at = utcnow()
         profile.updated_at = utcnow()
+        # Must run before the tokens are stored: _start_session clears the session.
         _start_session(profile, remember)
+        if tokens:
+            session["access_token"] = tokens.get("access_token")
+            session["refresh_token"] = tokens.get("refresh_token")
+            session["token_exp"] = int(utcnow().timestamp()) + int(tokens.get("expires_in") or 3600)
         return profile
 
 

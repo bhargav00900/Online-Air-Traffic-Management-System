@@ -13,11 +13,11 @@ Application version: 1.0.0
 | Light and dark themes with persistence | ✅ Complete |
 | Welcome animation | ✅ Complete |
 | Authentication (local mode) | ✅ Complete and tested |
-| Authentication (Supabase mode) | ✅ Implemented, ⚠️ not exercised without project keys |
+| Authentication (Supabase mode) | ✅ Exercised against a stubbed Supabase API (47 checks), ⚠️ not yet against a live project |
 | Database schema + RLS migration | ✅ Written (`supabase/migrations/0001_init.sql`), ⚠️ not applied to a live project |
 | PDF and CSV reports | ✅ Complete and verified (4-page A4 PDF inspected) |
 | Offline pen-drive demo | ✅ Launcher and docs ready |
-| Automated tests | ✅ 66/66 passing (`tests/smoke_test.py`) |
+| Automated tests | ✅ 66/66 local mode (`tests/smoke_test.py`), 47/47 cloud mode (`tests/supabase_mode_test.py`) |
 | Cloud deployment (Render + Supabase) | ❌ **Not deployed** — blocked on owner accounts |
 | Public URL | ❌ None yet |
 
@@ -38,9 +38,15 @@ Application version: 1.0.0
 - Registration, login (username or Gmail), remember-me, logout, password recovery, reset page.
 - Validation messages exactly as specified (username letters+numbers, Gmail only, password 8+ with letter
   and number, password mismatch, duplicate username/email).
-- Rate limits: 8 login attempts / 5 min per IP, 10 sign-ups / hour, 5 recovery requests / 15 min.
+- Rate limits: 8 failed sign-ins / 5 min per IP (cleared on success), 10 sign-ups / hour,
+  5 recovery requests / 15 min.
 - Server-side role enforcement on every request; RLS policies in the Supabase migration.
 - CSRF protection on all mutating API calls.
+- Cloud mode (`AUTH_MODE=supabase`): sign-up through Supabase Auth, username resolved to email on the server,
+  access and refresh tokens kept in the signed session cookie, automatic token refresh, email-confirmation
+  gating, disabled accounts refused, password change and recovery through Supabase.
+- Profile rows have one owner: the `on_auth_user_created` trigger creates the row, and the backend claims it
+  (no second insert, no service_role key).
 
 **Operations**
 - Dashboard: 10 database-derived KPIs, 7-day activity chart, arrivals vs departures, status donut,
@@ -92,6 +98,7 @@ entering credentials is the owner's decision, and no secret values may be reques
 | Flask as backend-for-frontend for Supabase Auth | Browser never sees Supabase keys; username login resolved server-side |
 | Dual authentication mode (`local` / `supabase`) | Secure offline demo without weakening the cloud path |
 | RLS + server-side checks | Defence in depth; backend still authoritative |
+| Profile rows created only by the SQL trigger | One writer means no duplicate-row race; the backend claims the row and needs no service_role key |
 | ReportLab for PDFs | Reliable multi-page tables with repeated headers, no browser printing |
 | Alerts via dedupe keys + auto-resolve | Real event-driven monitoring instead of decorative records |
 
@@ -112,19 +119,28 @@ entering credentials is the owner's decision, and no secret values may be reques
 
 - `tests/smoke_test.py`: 66 checks, 0 failures (auth, pages, CRUD, runway conflicts, instructions, weather,
   advisories, alerts, PDF/CSV, role enforcement, registration rules, logout, health).
+- `tests/supabase_mode_test.py`: 47 checks, 0 failures. Runs `AUTH_MODE=supabase` against
+  `tests/stub_supabase.py`, a local stand-in for the Supabase Auth and REST API that also inserts the profile
+  row the way the SQL trigger does. Covers: sign-up, single profile row, sign-in by username and by Gmail,
+  token refresh, duplicate username and email, email-confirmation gating, disabled accounts, role restriction,
+  recovery call, password change, the no-trigger fallback and an unreachable service.
 - PDF inspected with `pypdf`: 4 pages for 46 records, `Page X of Y` on every page, repeated table header on
   pages 2–4, disclaimer on every page, filename `oatms-all-report-YYYYMMDD-HHMM.pdf`.
 - Browser checks (local, 5000): welcome animation, login flow, dashboard in dark and light themes, flight
   board, radar rendering with tracks, theme persistence across navigation.
-- Not verified: Supabase mode end-to-end, Render hosting, mobile device testing on physical hardware,
-  email delivery (requires Supabase project).
+- Not verified: Supabase mode against a real project (live JWT, real email delivery, RLS under a real
+  Supabase role), Render hosting, mobile device testing on physical hardware.
+- Bugs found and fixed while exercising cloud mode: duplicate profile row (trigger insert + backend insert),
+  unconfirmed-email error shown as a wrong password, disabled accounts able to sign in, access and refresh
+  tokens wiped by the session reset, and successful sign-ins counting towards the lockout limit.
 
 ---
 
 ## 7. How another agent should continue
 
 1. Read this file, then `README.md` sections 3–7.
-2. Run `.venv/Scripts/python.exe tests/smoke_test.py` (Windows). Expect 66 passes. If the venv is missing:
+2. Run `.venv/Scripts/python.exe tests/smoke_test.py` (expect 66 passes) and
+   `.venv/Scripts/python.exe tests/supabase_mode_test.py` (expect 47 passes). If the venv is missing:
    `py -m venv .venv && .venv\Scripts\python.exe -m pip install -r requirements.txt`.
 3. Start locally with `.venv\Scripts\python.exe run.py` and sign in as `admin01 / Oatms2026!`.
 4. For cloud work: the owner must supply Supabase/GitHub/Render access. Do not ask for secret values in chat;

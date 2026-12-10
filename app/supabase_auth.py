@@ -1,8 +1,12 @@
 """Supabase Auth REST client (server side only).
 
-The browser never talks to Supabase. Flask is a small backend-for-frontend:
-it holds the anon key (public by design) and the service key (server side only,
-never sent to the browser) and keeps tokens in a signed, HttpOnly cookie.
+The browser never talks to Supabase. Flask is a small backend-for-frontend: it
+holds the anon key (public by design), keeps the access and refresh tokens in a
+signed, HttpOnly cookie and resolves usernames to emails on the server.
+
+The service_role key is not needed: profile rows are created by the
+`handle_new_auth_user()` trigger in supabase/migrations/0001_init.sql, and the
+backend claims that row through its normal database connection.
 """
 
 from __future__ import annotations
@@ -23,17 +27,15 @@ def is_configured() -> bool:
     return bool(Config.SUPABASE_URL and Config.SUPABASE_ANON_KEY)
 
 
-def _headers(service: bool = False) -> dict:
-    key = Config.SUPABASE_SERVICE_KEY if service else Config.SUPABASE_ANON_KEY
-    if service and not key:
-        raise AuthError("Supabase service key is not configured.", "config_error")
+def _headers() -> dict:
+    key = Config.SUPABASE_ANON_KEY
     return {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json"}
 
 
-def _post(path: str, payload: dict, params: dict | None = None, service: bool = False) -> dict:
+def _post(path: str, payload: dict, params: dict | None = None) -> dict:
     url = f"{Config.SUPABASE_URL}/auth/v1{path}"
     try:
-        resp = requests.post(url, json=payload, params=params, headers=_headers(service), timeout=15)
+        resp = requests.post(url, json=payload, params=params, headers=_headers(), timeout=15)
     except requests.RequestException as exc:
         raise AuthError("Authentication service is unreachable. Please try again.", "network") from exc
     data = _safe_json(resp)
@@ -50,17 +52,21 @@ def _safe_json(resp) -> dict:
 
 
 def _message(data: dict, status: int) -> str:
+    """Map a Supabase error to a short message that does not leak accounts."""
     text = str(data.get("msg") or data.get("error_description") or data.get("message") or "").lower()
-    if "already registered" in text or "already been registered" in text:
+    code = str(data.get("error_code") or "").lower()
+    if "already registered" in text or "already been registered" in text or code == "user_already_exists":
         return "An account may already exist with this email. Try signing in or recovering your account."
-    if "invalid login" in text or "invalid_grant" in text or status == 400:
-        return "Incorrect username/email or password."
-    if "email not confirmed" in text:
+    if "email not confirmed" in text or code == "email_not_confirmed" or "not confirmed" in text:
         return "Please confirm your email address before signing in."
     if "rate limit" in text or status == 429:
         return "Too many attempts. Please wait a moment and try again."
-    if "password" in text and "least" in text:
+    if "invalid login" in text or "invalid_grant" in text or "invalid credentials" in text:
+        return "Incorrect username/email or password."
+    if "password" in text and ("least" in text or "weak" in text or code == "weak_password"):
         return "Password must contain at least 8 characters."
+    if status == 400:
+        return "Incorrect username/email or password."
     return "Sign-in failed. Please check your details and try again."
 
 
@@ -100,14 +106,4 @@ def update_password(access_token: str, password: str) -> None:
         raise AuthError("The recovery link is invalid or has expired. Request a new one.", "invalid_token")
 
 
-def admin_create_profile_row(payload: dict) -> None:
-    """Insert the profiles row after signup using the service key (backend only)."""
-    if not Config.SUPABASE_SERVICE_KEY:
-        return
-    url = f"{Config.SUPABASE_URL}/rest/v1/profiles"
-    headers = {**_headers(service=True), "Prefer": "resolution=merge-duplicates,return=minimal"}
-    try:
-        requests.post(url, json=payload, headers=headers, params={"on_conflict": "id"}, timeout=15)
-    except requests.RequestException:
-        # The profile is created on first successful sign-in as a fallback.
-        pass
+

@@ -40,7 +40,6 @@ class Config:
     AUTH_MODE = os.getenv("AUTH_MODE", "local").strip().lower()
     SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
     SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
-    SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY", "")
 
     APP_BASE_URL = os.getenv("APP_BASE_URL", "http://127.0.0.1:5000").rstrip("/")
     COOKIE_SECURE = _flag("COOKIE_SECURE")

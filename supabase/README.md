@@ -13,7 +13,8 @@
 4. **Project Settings → API**:
    - Project URL → `SUPABASE_URL`
    - anon public key → `SUPABASE_ANON_KEY`
-   - service_role key → `SUPABASE_SERVICE_KEY` (server side only; never in the browser)
+   - the service_role key is not needed: the `handle_new_auth_user()` trigger in the SQL file creates the
+     profile row for each new auth user
 
 5. **Authentication → URL Configuration**:
    - Site URL: `https://<your-render-app>.onrender.com`
@@ -36,4 +37,8 @@
 - All timestamps are `timestamp without time zone` and hold UTC, matching the application.
 - The Flask backend connects with the database password. RLS therefore protects direct Supabase API access
   and any future clients; the backend still enforces roles itself.
-- Never expose `SUPABASE_SERVICE_KEY` in frontend code or commit it to GitHub.
+- Never commit keys or the database password to GitHub.
+- Profile rows have one owner: the `on_auth_user_created` trigger. The backend claims that row and never
+  inserts a second one, so a sign-up cannot fail with a duplicate username or email.
+- This path is covered by `tests/supabase_mode_test.py`, which runs the app with `AUTH_MODE=supabase`
+  against a local stand-in for the Supabase Auth API.

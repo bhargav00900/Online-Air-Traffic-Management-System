@@ -88,8 +88,8 @@ Flask application (Python 3.11+, single service)
 **Why this shape**
 - One Python service serves both HTML and JSON, so there is no separate front-end build step. That keeps the
   Render deployment free-tier friendly and makes the pen-drive demo simple.
-- The browser never holds Supabase keys. Flask acts as a small backend-for-frontend: the anon key and the
-  service key stay on the server, and only a signed session cookie reaches the browser.
+- The browser never holds Supabase keys. Flask acts as a small backend-for-frontend: the anon key stays on
+  the server, and only a signed session cookie reaches the browser.
 - The same SQLAlchemy models drive SQLite and PostgreSQL, so the cloud and offline modes behave identically.
 - No external front-end libraries are used: charts are hand-written SVG and icons are inline SVG, so the app
   works with no internet connection after installation.
@@ -112,7 +112,8 @@ app/
   static/            css/app.css, js/*, img/logo.svg
 supabase/migrations/0001_init.sql   PostgreSQL schema, indexes, RLS, triggers
 offline/             start.bat and offline instructions
-tests/smoke_test.py  66-check end-to-end test
+tests/smoke_test.py  66-check end-to-end test (local mode)
+tests/supabase_mode_test.py  cloud sign-up/sign-in test, tests/stub_supabase.py its stand-in API
 render.yaml          Render blueprint
 requirements.txt     pinned dependencies
 ```
@@ -164,7 +165,6 @@ Copy `.env.example` to `.env` and fill in your own values. `.env` is git-ignored
 | `DATABASE_URL` | `sqlite:///instance/oatms.db` or the Supabase Postgres connection string |
 | `SUPABASE_URL` | `https://<project-ref>.supabase.co` |
 | `SUPABASE_ANON_KEY` | Public anon key (server side only in this design) |
-| `SUPABASE_SERVICE_KEY` | Service role key — **server side only**, never in the browser |
 | `APP_BASE_URL` | Public URL, used for recovery links |
 | `COOKIE_SECURE` | `1` on HTTPS deployments |
 | `SEED_DEMO_DATA` | `1` to load the fictional dataset on first start |
@@ -210,8 +210,8 @@ enter them only in the service dashboards.
 3. **Project Settings → Database → Connection string → Session pooler / URI.** Copy it and convert it to
    the form `postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres`.
    This becomes `DATABASE_URL`.
-4. **Project Settings → API**: copy the Project URL (`SUPABASE_URL`), the anon key (`SUPABASE_ANON_KEY`)
-   and the service_role key (`SUPABASE_SERVICE_KEY`, server side only).
+4. **Project Settings → API**: copy the Project URL (`SUPABASE_URL`) and the anon key (`SUPABASE_ANON_KEY`).
+   The service_role key is not needed — the trigger in the SQL file creates the profile rows.
 5. **Authentication → URL Configuration**: set *Site URL* to your Render URL, and add
    `<render-url>/reset-password` plus `<render-url>/**` to *Redirect URLs*.
 6. **Authentication → Providers → Email**: enable email + password. Email confirmation can stay on
@@ -235,8 +235,8 @@ git push -u origin main
 **Option A — Blueprint (recommended)**
 
 1. Render dashboard → **New → Blueprint** → connect the repository. `render.yaml` is detected.
-2. Fill the `sync: false` variables: `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
-   `SUPABASE_SERVICE_KEY`, and `APP_BASE_URL` (your Render URL, e.g. `https://oatms.onrender.com`).
+2. Fill the `sync: false` variables: `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` and
+   `APP_BASE_URL` (your Render URL, e.g. `https://oatms.onrender.com`).
 3. Apply. Build command: `pip install -r requirements.txt`;
    start command: `gunicorn wsgi:app --workers 2 --threads 4 --timeout 90 --bind 0.0.0.0:$PORT`.
 
@@ -297,6 +297,14 @@ no cross-device sync, weather is simulated).
 Current result: **66 passed, 0 failed**. The generated PDF was also inspected: 4 A4 pages, repeated table
 headers, `Page X of Y` on every page, disclaimer on every page.
 
+`tests/supabase_mode_test.py` runs the cloud path (`AUTH_MODE=supabase`) against `tests/stub_supabase.py`,
+a local stand-in for the Supabase Auth and REST API that also inserts the profile row the way the SQL trigger
+does. It covers sign-up, the single profile row, sign-in by username and Gmail, token refresh, duplicate
+username and email, email confirmation, disabled accounts, role restriction, recovery, password change, the
+fallback when the trigger is missing, and an unreachable service.
+
+Current result: **47 passed, 0 failed**.
+
 Manual checks done in the browser: welcome animation, dark/light theme switching with persistence,
 login, dashboard rendering and charts, flight table, and the radar page (sweep, tracks, zoom, controls).
 
@@ -313,7 +321,8 @@ login, dashboard rendering and charts, flight table, and the radar page (sweep, 
 - Login and registration are rate limited per IP; recovery requests are limited too.
 - Login failures are generic and take the same path for unknown users and wrong passwords.
 - Roles are enforced server-side (`@login_required`, `@admin_required`) and in the database (RLS).
-- Secrets come from environment variables; service keys never reach the browser.
+- Secrets come from environment variables; the Supabase key never reaches the browser.
+- No service_role key is used anywhere in the build.
 - Passwords are never stored in application tables in Supabase mode; in local mode only scrypt hashes.
 
 ---

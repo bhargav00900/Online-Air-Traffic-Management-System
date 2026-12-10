@@ -255,9 +255,10 @@ create trigger trg_profiles_role before insert or update on profiles
 for each row execute function guard_profile_role();
 
 -- ---------------------------------------------------------------------------
--- Optional: create a profile automatically for direct Supabase Auth signups.
--- The Flask backend also creates the profile with the service key, so this is
--- a safety net (ON CONFLICT DO NOTHING).
+-- Create the profile row for every new Supabase Auth user.
+-- This trigger is the only owner of profile creation. The Flask backend finds
+-- the new row by its auth user id and claims it (username, full name, role);
+-- it never inserts a second row and needs no service_role key.
 -- ---------------------------------------------------------------------------
 create or replace function public.handle_new_auth_user() returns trigger as $$
 begin
