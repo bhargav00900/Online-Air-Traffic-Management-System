@@ -150,6 +150,8 @@ Change these before any real use. They are demonstration accounts with fictional
 .venv\Scripts\python.exe -m flask --app wsgi seed --force  :: reload demo records (keeps user accounts)
 .venv\Scripts\python.exe -m flask --app wsgi create-admin <username> <email> "Full Name"
 .venv\Scripts\python.exe tests/smoke_test.py               :: 66-check end-to-end test
+.venv\Scripts\python.exe scripts/apply_schema.py           :: apply the SQL migration
+.venv\Scripts\python.exe scripts/check_supabase.py         :: check a real Supabase project
 ```
 
 ---
@@ -168,6 +170,80 @@ Copy `.env.example` to `.env` and fill in your own values. `.env` is git-ignored
 | `APP_BASE_URL` | Public URL, used for recovery links |
 | `COOKIE_SECURE` | `1` on HTTPS deployments |
 | `SEED_DEMO_DATA` | `1` to load the fictional dataset on first start |
+| `PG_SSL_VERIFY` | `1` (default) checks the database certificate; `0` only if a proxy breaks TLS |
+| `PG_SSL_CA_BUNDLE` | Optional path to another CA file. Default: `certs/prod-ca-2021.crt` |
+| `MONITOR_ENABLED` | `1` (default) runs the alert scan in a background thread; `0` turns it off |
+
+### 5.1 Test the settings against your own Supabase project
+
+Fill in `.env` (never commit it), then run:
+
+```bat
+.venv\Scripts\python.exe scripts/apply_schema.py     :: create the tables, triggers and policies
+.venv\Scripts\python.exe scripts/check_supabase.py   :: check every setting
+```
+
+`apply_schema.py` runs `supabase/migrations/*.sql` statement by statement. It is safe to run again.
+`check_supabase.py` checks the connection, the TLS certificate, the 13 tables, the sign-up trigger,
+Row Level Security and the Supabase Auth key, and prints every value masked. Fix any FAIL line and run it
+again.
+
+**TLS.** The pooler certificate is signed by Supabase's own root CA, which is not in the public trust
+stores. `certs/prod-ca-2021.crt` is that public root (no private key), and `app/db.py` uses it for the
+`verify-full` check of the driver (libpq, `sslmode=verify-full` and `sslrootcert`). Chain, host name and
+date checks stay on. If Supabase rotates the root, download the new file from **Database Settings → SSL
+Configuration** and replace it.
+
+**Driver.** `requirements.txt` installs `psycopg` (binary). It sends a query with its parameters in one
+network round trip. `pg8000` stays as a fallback and needs three round trips, which made every page slow
+against a remote pooler. `app/config.py` picks `psycopg` when it is installed, so the offline SQLite
+mode is not affected.
+
+### 5.2 Performance
+
+Measure the pages with the test client, which uses the same code path as the browser:
+
+```bat
+.venv\Scripts\python.exe scripts/benchmark.py
+```
+
+The script signs in as the first active administrator and prints the time, the number of SQL statements
+and the number of new connections for each page.
+
+Measured on 10 December 2026 against the live Supabase project from a Windows PC in Asia
+(pooler `aws-1-ap-northeast-1`, round trip about 150 ms):
+
+| Page | Before | After (3 runs) |
+|---|---|---|
+| `/dashboard` | 29.1 s (59 queries) | 1.3–2.8 s (8 queries) |
+| `/alerts` | 24.7 s (45 queries) | 0.8–1.1 s (4 queries) |
+| `/flights` | 7.6 s (11 queries) | 0.9–1.6 s (6 queries) |
+| `/reports` | 7.0 s (8 queries) | 1.3–1.9 s (6 queries) |
+| `/settings` | 6.9 s (5 queries) | 0.15 s (1 query) |
+| All 18 measured URLs | 138.2 s (211 queries) | 13.5–19.1 s (81 queries) |
+
+The link to Supabase is the limit now: one query with parameters costs one round trip of about 150 ms,
+and the time varies with the network. A page that reads six tables needs about one second.
+
+What changed:
+
+- One pooled connection per request (read and write are separate), no pre-ping on every checkout, small
+  pools that fit the pooler client limit.
+- The dashboard built its payload twice; now it builds it once, and derives the status, recent and
+  upcoming lists from the flights it already loaded.
+- The layout loads the profile, the preferences and the unread alert count in one query.
+- The alert scan no longer runs one query per flight and per runway. It runs in a background thread every
+  20 seconds; the Scan buttons still run it at once.
+- Reads use autocommit, so a read is one round trip instead of three (BEGIN, query, COMMIT).
+- Indexes for the archived/updated flight list, unread alerts, pending instructions and report history
+  (`supabase/migrations/0002_performance_indexes.sql`).
+- The Supabase Auth client reuses one HTTPS connection (no new TLS handshake per sign-in).
+
+Authentication, role checks, RLS and TLS verification are unchanged.
+
+**Sign-up e-mail limit.** A new Supabase project sends only a few confirmation messages per hour. During a
+demo, raise the limit in **Authentication → Rate Limits**, or turn off **Confirm email** for the pen-drive
+run.
 
 ---
 
@@ -206,7 +282,8 @@ enter them only in the service dashboards.
 ### 7.1 Supabase (database + auth)
 
 1. Create a project at <https://supabase.com/dashboard> (free tier). Save the database password.
-2. Open **SQL Editor → New query**, paste all of `supabase/migrations/0001_init.sql`, run it.
+2. Apply the schema. Either run `.venv\Scripts\python.exe scripts/apply_schema.py` locally, or open
+   **SQL Editor → New query**, paste all of `supabase/migrations/0001_init.sql` and run it.
 3. **Project Settings → Database → Connection string → Session pooler / URI.** Copy it and convert it to
    the form `postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres`.
    This becomes `DATABASE_URL`.
@@ -332,8 +409,9 @@ login, dashboard rendering and charts, flight table, and the radar page (sweep, 
 - Radar is a **simulation**, not surveillance. Positions are derived from flight records.
 - Weather is simulated. No live aviation weather feed is integrated (a free feed could be added later).
 - The rate limiter is in-process; with several Render instances it would need shared storage.
-- Supabase mode could not be exercised end-to-end in this environment because it needs the owner's
-  project keys. The code path is implemented; verify it after the first cloud deployment (section 7.4).
+- Supabase mode is verified against a live project for sign-up, the profile trigger, persistence, RLS and
+  role guards. A full signed-in session still needs one confirmed Gmail account, so do that check with the
+  owner's own address (section 7.4).
 - Email verification and recovery emails exist only in Supabase mode. In offline mode the recovery link
   is written to the server log and `instance/recovery_links.txt` instead of being emailed.
 - Free Render instances sleep; the first request after idle is slow.

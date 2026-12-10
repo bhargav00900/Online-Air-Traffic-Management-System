@@ -8,12 +8,13 @@ from datetime import datetime, timedelta
 from functools import wraps
 
 from flask import current_app, g, jsonify, redirect, request, session, url_for
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import supabase_auth
-from .db import session_scope
-from .models import ROLES, PasswordReset, Profile, UserPreference, utcnow
+from .db import read_session, session_scope
+from .models import ROLES, Alert, PasswordReset, Profile, UserPreference, utcnow
 from .rate_limit import clear as clear_attempts
 from .rate_limit import hit
 from .utils import initials
@@ -67,6 +68,9 @@ def _start_session(profile: Profile, remember: bool) -> None:
     else:
         current_app.permanent_session_lifetime = timedelta(hours=LOCAL_SESSION_HOURS)
     session["csrf"] = secrets.token_urlsafe(32)
+    # The signed-in user changed, so the cached layout state is stale.
+    g._shell_state = (profile, None, 0)
+    g.user = profile
 
 
 def end_session() -> None:
@@ -79,32 +83,57 @@ def csrf_token() -> str:
     return session["csrf"]
 
 
+def shell_state() -> tuple[Profile | None, UserPreference | None, int]:
+    """Load the signed-in profile, its preferences and the unread alert count.
+
+    The page layout needs all three on every request. They are fetched in one
+    query and cached for the rest of the request, because each Supabase round
+    trip costs about 150 ms.
+    """
+    if "_shell_state" in g:
+        return g._shell_state
+
+    result: tuple[Profile | None, UserPreference | None, int] = (None, None, 0)
+    uid = session.get("uid")
+    if uid:
+        unread = (
+            select(func.count(Alert.id))
+            .where(Alert.is_read.is_(False), Alert.status == "open")
+            .scalar_subquery()
+        )
+        with read_session() as db:
+            row = (
+                db.query(Profile, UserPreference, unread)
+                .outerjoin(UserPreference, UserPreference.user_id == Profile.id)
+                .filter(Profile.id == uid)
+                .first()
+            )
+        if row and row[0] is not None and row[0].is_active:
+            prefs = row[1]
+            if prefs is None:
+                # One-time repair for an account without a preferences row.
+                with session_scope() as db:
+                    prefs = UserPreference(user_id=row[0].id, theme="dark", time_format="24h")
+                    db.add(prefs)
+            result = (row[0], prefs, int(row[2] or 0))
+        else:
+            session.clear()
+
+    g._shell_state = result
+    g.user = result[0]
+    return result
+
+
 def current_user() -> Profile | None:
     if "user" in g:
         return g.user
-    uid = session.get("uid")
-    g.user = None
-    if uid:
-        with session_scope() as db:
-            profile = db.get(Profile, uid)
-            if profile and profile.is_active:
-                g.user = profile
-            else:
-                session.clear()
-    return g.user
+    return shell_state()[0]
 
 
 def current_preferences() -> UserPreference | None:
-    user = current_user()
-    if not user:
+    if not current_user():
         return None
-    with session_scope() as db:
-        prefs = db.get(UserPreference, user.id)
-        if prefs:
-            return prefs
-        prefs = UserPreference(user_id=user.id, theme="dark", time_format="24h")
-        db.add(prefs)
-        return prefs
+    return shell_state()[1]
 
 
 def login_required(view):
@@ -289,13 +318,15 @@ def authenticate(identifier: str, password: str, ip: str, remember: bool = False
     with session_scope() as db:
         profile = None
         if identifier:
+            # One query for both the username and the email form.
+            username = normalise_username(identifier)
+            email = normalise_email(identifier) if "@" in identifier else username
             profile = (
                 db.query(Profile)
-                .filter(Profile.username == normalise_username(identifier))
+                .filter(or_(Profile.username == username, Profile.email == email))
+                .order_by(Profile.username == username)
                 .first()
             )
-            if not profile and "@" in identifier:
-                profile = db.query(Profile).filter(Profile.email == normalise_email(identifier)).first()
 
         mode = current_app.config["AUTH_MODE"]
         tokens = None

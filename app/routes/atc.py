@@ -4,7 +4,7 @@ from flask import Blueprint, jsonify, render_template, request
 
 from ..auth import admin_required, current_user, login_required
 from ..constants import CATEGORY_LABELS, INSTRUCTION_CATEGORIES
-from ..db import session_scope
+from ..db import read_session, session_scope
 from ..models import ATCInstruction, Flight, utcnow
 from ..serializers import serialise_instruction
 from ..services.activity import log_activity
@@ -22,7 +22,7 @@ def index():
     page = max(1, as_int(request.args.get("page"), 1))
     per_page = 15
 
-    with session_scope() as db:
+    with read_session() as db:
         query = db.query(ATCInstruction)
         if category in INSTRUCTION_CATEGORIES:
             query = query.filter(ATCInstruction.category == category)

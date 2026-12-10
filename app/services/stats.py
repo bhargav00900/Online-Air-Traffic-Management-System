@@ -3,7 +3,7 @@
 from collections import Counter
 from datetime import timedelta
 
-from sqlalchemy import func
+from sqlalchemy import func, select
 
 from ..constants import ACTIVE_STATUSES, STATUS_LABELS
 from ..models import (
@@ -19,21 +19,12 @@ from ..models import (
 )
 
 
-def _status_series(db):
-    rows = (
-        db.query(Flight.status, func.count(Flight.id))
-        .filter(Flight.archived.is_(False))
-        .group_by(Flight.status)
-        .all()
-    )
-    counted = {status: count for status, count in rows}
-    return [
-        {"key": key, "label": STATUS_LABELS[key], "count": counted.get(key, 0)}
-        for key in STATUS_LABELS
-    ]
-
-
 def dashboard_payload(db) -> dict:
+    """Build everything the dashboard shows with as few queries as possible.
+
+    The flight table is small, so it is loaded once and the status series, the
+    recently updated list and the upcoming departures are derived from it.
+    """
     now = utcnow()
     flights = db.query(Flight).filter(Flight.archived.is_(False)).all()
     runways = db.query(Runway).order_by(Runway.ident).all()
@@ -76,24 +67,19 @@ def dashboard_payload(db) -> dict:
         if stamp and stamp.date() == today.date():
             hourly[stamp.hour] += 1
 
-    open_alerts = db.query(Alert).filter(Alert.status == "open").all()
+    # The profile count travels with the alert rows, so it costs no extra query.
+    profile_count = select(func.count(Profile.id)).scalar_subquery()
+    alert_rows = db.query(Alert, profile_count).filter(Alert.status == "open").all()
+    open_alerts = [row[0] for row in alert_rows]
+    controller_count = alert_rows[0][1] if alert_rows else db.query(func.count(Profile.id)).scalar()
     severity_counts = Counter(a.severity for a in open_alerts)
 
     runway_map = {r.id: r.ident for r in runways}
-    recent_flights = (
-        db.query(Flight)
-        .filter(Flight.archived.is_(False))
-        .order_by(Flight.updated_at.desc())
-        .limit(7)
-        .all()
-    )
-    upcoming = (
-        db.query(Flight)
-        .filter(Flight.archived.is_(False), Flight.scheduled_departure >= now)
-        .order_by(Flight.scheduled_departure.asc())
-        .limit(6)
-        .all()
-    )
+    recent_flights = sorted(flights, key=lambda f: f.updated_at, reverse=True)[:7]
+    upcoming = sorted(
+        (f for f in flights if f.scheduled_departure and f.scheduled_departure >= now),
+        key=lambda f: f.scheduled_departure,
+    )[:6]
     instructions = (
         db.query(ATCInstruction).order_by(ATCInstruction.created_at.desc()).limit(5).all()
     )
@@ -132,7 +118,10 @@ def dashboard_payload(db) -> dict:
             "departures": dep_series,
             "arrivals": arr_series,
             "hourly": hourly,
-            "statuses": _status_series(db),
+            "statuses": [
+                {"key": key, "label": STATUS_LABELS[key], "count": counts.get(key, 0)}
+                for key in STATUS_LABELS
+            ],
         },
         "runways": [
             {
@@ -157,5 +146,5 @@ def dashboard_payload(db) -> dict:
         },
         "activity": recent_activity,
         "notams": active_notams,
-        "controller_count": db.query(Profile).count(),
+        "controller_count": controller_count,
     }

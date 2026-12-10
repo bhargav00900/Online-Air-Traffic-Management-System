@@ -3,9 +3,9 @@
 from flask import Blueprint, jsonify, render_template
 
 from ..auth import current_user, login_required
-from ..db import session_scope
+from ..db import read_session, session_scope
 from ..serializers import serialise_alert, serialise_flight, serialise_instruction, serialise_weather
-from ..services.alerts import scan
+from ..services.monitor import run_scan
 from ..services.stats import dashboard_payload
 from ..utils import iso
 
@@ -47,18 +47,17 @@ def _json_payload(db) -> dict:
 @bp.get("/dashboard")
 @login_required
 def index():
-    scan_on_load = True
-    with session_scope() as db:
-        if scan_on_load:
-            try:
-                scan(db)
-            except Exception:  # noqa: BLE001 - monitoring must not block the page
-                pass
-        payload = _json_payload(db)
+    try:
+        run_scan()
+    except Exception:  # noqa: BLE001 - monitoring must not block the page
+        pass
+    # One payload for both the template and the chart data. Building it twice
+    # used to double every query on the slowest page.
+    with read_session() as db:
         view = dashboard_payload(db)
     return render_template(
         "pages/dashboard.html",
-        data=payload,
+        data=view,
         view=view,
         user=current_user(),
     )
@@ -67,15 +66,14 @@ def index():
 @bp.get("/api/dashboard")
 @login_required
 def api_dashboard():
-    with session_scope() as db:
+    with read_session() as db:
         return jsonify(_json_payload(db))
 
 
 @bp.post("/api/dashboard/scan")
 @login_required
 def api_scan():
-    with session_scope() as db:
-        result = scan(db)
+    result = run_scan(force=True)
     return jsonify(
         {
             "ok": True,

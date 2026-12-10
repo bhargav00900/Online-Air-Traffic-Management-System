@@ -5,7 +5,7 @@ import hashlib
 from flask import Blueprint, jsonify, render_template
 
 from ..auth import login_required
-from ..db import session_scope
+from ..db import read_session
 from ..models import Flight, Runway, utcnow
 from ..utils import iso
 
@@ -51,7 +51,7 @@ def track_for(flight: Flight) -> dict:
 @bp.get("/radar")
 @login_required
 def index():
-    with session_scope() as db:
+    with read_session() as db:
         runways = db.query(Runway).order_by(Runway.ident).all()
         runway_rows = [
             {"ident": r.ident, "status": r.status, "heading": int("".join(c for c in r.ident if c.isdigit()) or 0) * 10 % 360}
@@ -63,7 +63,7 @@ def index():
 @bp.get("/api/radar/tracks")
 @login_required
 def api_tracks():
-    with session_scope() as db:
+    with read_session() as db:
         flights = (
             db.query(Flight)
             .filter(Flight.archived.is_(False), Flight.status.notin_(list(TERMINAL)))

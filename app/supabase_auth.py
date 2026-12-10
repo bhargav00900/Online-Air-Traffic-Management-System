@@ -27,6 +27,10 @@ def is_configured() -> bool:
     return bool(Config.SUPABASE_URL and Config.SUPABASE_ANON_KEY)
 
 
+# One pooled HTTPS connection: a new TLS handshake per sign-in added latency.
+_session = requests.Session()
+
+
 def _headers() -> dict:
     key = Config.SUPABASE_ANON_KEY
     return {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json"}
@@ -35,7 +39,7 @@ def _headers() -> dict:
 def _post(path: str, payload: dict, params: dict | None = None) -> dict:
     url = f"{Config.SUPABASE_URL}/auth/v1{path}"
     try:
-        resp = requests.post(url, json=payload, params=params, headers=_headers(), timeout=15)
+        resp = _session.post(url, json=payload, params=params, headers=_headers(), timeout=15)
     except requests.RequestException as exc:
         raise AuthError("Authentication service is unreachable. Please try again.", "network") from exc
     data = _safe_json(resp)
@@ -99,7 +103,7 @@ def update_password(access_token: str, password: str) -> None:
         "Content-Type": "application/json",
     }
     try:
-        resp = requests.put(url, json={"password": password}, headers=headers, timeout=15)
+        resp = _session.put(url, json={"password": password}, headers=headers, timeout=15)
     except requests.RequestException as exc:
         raise AuthError("Could not reach the authentication service.", "network") from exc
     if resp.status_code >= 400:

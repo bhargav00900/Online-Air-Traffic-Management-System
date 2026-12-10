@@ -3,7 +3,7 @@
 from flask import Blueprint, render_template, request
 
 from ..auth import login_required
-from ..db import session_scope
+from ..db import read_session
 from ..models import ActivityLog
 from ..utils import as_int
 
@@ -17,7 +17,7 @@ def index():
     search = (request.args.get("q") or "").strip()
     entity = request.args.get("entity", "")
     page = max(1, as_int(request.args.get("page"), 1))
-    with session_scope() as db:
+    with read_session() as db:
         query = db.query(ActivityLog)
         if search:
             like = f"%{search}%"

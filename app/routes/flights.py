@@ -1,10 +1,11 @@
 """Flight management, arrivals and departures."""
 
 from flask import Blueprint, jsonify, render_template, request
+from sqlalchemy import case, func
 
 from ..auth import admin_required, current_user, login_required
 from ..constants import ALLOWED_TRANSITIONS, ACTIVE_STATUSES, FLIGHT_STATUSES, STATUS_LABELS
-from ..db import session_scope
+from ..db import read_session, session_scope
 from ..models import Airport, Flight, Runway, utcnow
 from ..serializers import serialise_flight
 from ..services.activity import log_activity
@@ -52,6 +53,17 @@ def _filtered(db, args, direction: str | None = None):
     return query.order_by(*SORTS.get(sort, SORTS["departure"]))
 
 
+def _summary_counts(db) -> dict:
+    """Total, active, delayed and cancelled flights in one query."""
+    summary = db.query(
+        func.count(Flight.id),
+        func.count(case((Flight.status.in_(ACTIVE_STATUSES), 1))),
+        func.count(case((Flight.status == "delayed", 1))),
+        func.count(case((Flight.status == "cancelled", 1))),
+    ).filter(Flight.archived.is_(False)).one()
+    return {"total": summary[0], "active": summary[1], "delayed": summary[2], "cancelled": summary[3]}
+
+
 def _page_data(db, args, direction: str | None = None) -> dict:
     query = _filtered(db, args, direction)
     total = query.count()
@@ -78,20 +90,14 @@ def _page_data(db, args, direction: str | None = None) -> dict:
             "sort": args.get("sort", "departure"),
             "archived": args.get("archived", ""),
         },
-        "counts": {
-            "total": db.query(Flight).filter(Flight.archived.is_(False)).count(),
-            "active": db.query(Flight).filter(Flight.archived.is_(False),
-                                             Flight.status.in_(ACTIVE_STATUSES)).count(),
-            "delayed": db.query(Flight).filter(Flight.archived.is_(False), Flight.status == "delayed").count(),
-            "cancelled": db.query(Flight).filter(Flight.archived.is_(False), Flight.status == "cancelled").count(),
-        },
+        "counts": _summary_counts(db),
     }
 
 
 @bp.get("/flights")
 @login_required
 def index():
-    with session_scope() as db:
+    with read_session() as db:
         data = _page_data(db, request.args)
     return render_template("pages/flights.html", **data, mode="all")
 
@@ -99,7 +105,7 @@ def index():
 @bp.get("/arrivals")
 @login_required
 def arrivals():
-    with session_scope() as db:
+    with read_session() as db:
         data = _page_data(db, request.args, direction="arrival")
         arrivals_today = (
             db.query(Flight)
@@ -116,7 +122,7 @@ def arrivals():
 @bp.get("/departures")
 @login_required
 def departures():
-    with session_scope() as db:
+    with read_session() as db:
         data = _page_data(db, request.args, direction="departure")
         board = (
             db.query(Flight)

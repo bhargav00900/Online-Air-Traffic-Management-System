@@ -4,6 +4,7 @@ All secrets come from environment variables (see .env.example).
 """
 
 import os
+import re
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -14,13 +15,35 @@ INSTANCE_DIR = BASE_DIR / "instance"
 load_dotenv(BASE_DIR / ".env")
 
 
+def _postgres_driver() -> str:
+    """Use psycopg when it is installed, otherwise fall back to pg8000.
+
+    psycopg sends a query with its parameters in one network round trip;
+    pg8000 needs three. Against a remote Supabase pooler that is the
+    difference between a slow page and a fast one.
+    """
+    try:
+        import psycopg  # noqa: F401
+    except ImportError:
+        return "pg8000"
+    return "psycopg"
+
+
 def _normalise_db_url(url: str) -> str:
-    """Render/Supabase hand out "postgres://" URLs; SQLAlchemy needs a driver."""
+    """Turn a Supabase / Render URL into one that the installed driver accepts.
+
+    - ``postgres://`` and ``postgresql://`` need the driver name.
+    - libpq options such as ``?sslmode=require`` must go: the app sets TLS in
+      ``app/db.py`` for both drivers.
+    """
     url = (url or "").strip()
-    if url.startswith("postgres://"):
-        url = "postgresql+pg8000://" + url[len("postgres://") :]
-    elif url.startswith("postgresql://"):
-        url = "postgresql+pg8000://" + url[len("postgresql://") :]
+    if re.match(r"^postgres(ql)?(\+(pg8000|psycopg))?://", url):
+        url = re.sub(
+            r"^postgres(ql)?(\+(pg8000|psycopg))?://",
+            f"postgresql+{_postgres_driver()}://",
+            url,
+        )
+        url = url.split("?", 1)[0].split("#", 1)[0]
     return url
 
 
@@ -55,3 +78,5 @@ class Config:
 
     # Simulated operation tuning (radar / demo data)
     SIMULATION_MODE = True
+    # Background alert scan. Turn it off for scripts that only measure the app.
+    MONITOR_ENABLED = _flag("MONITOR_ENABLED", "1")

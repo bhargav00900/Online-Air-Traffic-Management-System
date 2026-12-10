@@ -3,7 +3,7 @@
 from flask import Blueprint, jsonify, render_template, request
 
 from ..auth import admin_required, current_user, login_required
-from ..db import session_scope
+from ..db import read_session, session_scope
 from ..models import Notam, Profile, WeatherRecord, utcnow
 from ..serializers import serialise_notam, serialise_weather
 from ..services.activity import log_activity
@@ -17,7 +17,7 @@ SEVERITIES = ("info", "warning", "critical")
 @bp.get("/weather")
 @login_required
 def index():
-    with session_scope() as db:
+    with read_session() as db:
         observations = (
             db.query(WeatherRecord).order_by(WeatherRecord.observed_at.desc()).limit(8).all()
         )
@@ -201,7 +201,7 @@ def api_delete_notam(notam_id: str):
 @bp.get("/api/weather/latest")
 @login_required
 def api_latest():
-    with session_scope() as db:
+    with read_session() as db:
         record = db.query(WeatherRecord).order_by(WeatherRecord.observed_at.desc()).first()
         if not record:
             return jsonify({"ok": True, "weather": None})

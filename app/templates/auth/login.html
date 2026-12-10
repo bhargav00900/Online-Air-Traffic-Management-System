@@ -61,8 +61,13 @@
 
 <div class="divider"></div>
 <p class="auth__legal">
+  {% if auth_mode == 'supabase' %}
+  Accounts are managed by Supabase Auth. Create an account with your Gmail address, confirm the message,
+  then sign in.
+  {% else %}
   Demo accounts for the educational build: <span class="mono">admin01</span> / <span class="mono">Oatms2026!</span>
   (administrator) and <span class="mono">ctrl2026</span> / <span class="mono">Oatms2026!</span> (controller).
-  {% if auth_mode == 'supabase' %}Passwords are handled by Supabase Auth{% else %}Offline demo mode: secure local password hashing{% endif %}.
+  Offline demo mode: secure local password hashing.
+  {% endif %}
 </p>
 {% endblock %}

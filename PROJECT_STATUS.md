@@ -13,8 +13,10 @@ Application version: 1.0.0
 | Light and dark themes with persistence | ✅ Complete |
 | Welcome animation | ✅ Complete |
 | Authentication (local mode) | ✅ Complete and tested |
-| Authentication (Supabase mode) | ✅ Exercised against a stubbed Supabase API (47 checks), ⚠️ not yet against a live project |
-| Database schema + RLS migration | ✅ Written (`supabase/migrations/0001_init.sql`), ⚠️ not applied to a live project |
+| Authentication (Supabase mode) | ✅ Live project: sign-up, trigger, persistence, RLS and role guards verified, ⚠️ a full signed-in session needs one confirmed Gmail account |
+| Database schema + RLS migration | ✅ Applied to the live project (13 tables, trigger, 13 RLS policies, grants) |
+| Supabase TLS | ✅ Encrypted and verified with the pinned Supabase root CA (`certs/prod-ca-2021.crt`) |
+| Performance (live project) | ✅ 18-URL benchmark 138.2 s → 13.5–19.1 s; pages 0.15–1.9 s over HTTP; see README §5.2 |
 | PDF and CSV reports | ✅ Complete and verified (4-page A4 PDF inspected) |
 | Offline pen-drive demo | ✅ Launcher and docs ready |
 | Automated tests | ✅ 66/66 local mode (`tests/smoke_test.py`), 47/47 cloud mode (`tests/supabase_mode_test.py`) |
@@ -73,7 +75,9 @@ Application version: 1.0.0
 
 ## 3. Remaining tasks (owner action required)
 
-1. **Create a Supabase project** and run `supabase/migrations/0001_init.sql`.
+1. **Confirm one real account and set its role.** Register at `/register` with your own Gmail address,
+   click the link in the confirmation message, sign in, then run
+   `update profiles set role = 'admin' where username = '<your-username>';` in the Supabase SQL editor.
 2. **Create a GitHub repository** and push this project.
 3. **Create a Render web service** from `render.yaml` and add the environment variables.
 4. After the first deploy: register a real account, confirm the Gmail address, sign in, download a PDF,
@@ -128,8 +132,16 @@ entering credentials is the owner's decision, and no secret values may be reques
   pages 2–4, disclaimer on every page, filename `oatms-all-report-YYYYMMDD-HHMM.pdf`.
 - Browser checks (local, 5000): welcome animation, login flow, dashboard in dark and light themes, flight
   board, radar rendering with tracks, theme persistence across navigation.
-- Not verified: Supabase mode against a real project (live JWT, real email delivery, RLS under a real
-  Supabase role), Render hosting, mobile device testing on physical hardware.
+- Live Supabase project (10 December 2026): 15 checks passed. Connection over TLS 1.3 with the pinned
+  Supabase root CA, PostgreSQL 17.12, 13 tables, trigger, functions, 13 tables with RLS, demo data seeded,
+  sign-up creating exactly one profile row from the `on_auth_user_created` trigger, duplicate e-mail and
+  wrong password answered generically, `anon` refused on flight records, `authenticated` able to read
+  reference data but unable to delete, reset tokens invisible, invalid role refused, last administrator
+  protected, promotion by SQL working, test account removed afterwards.
+- Supabase sign-up is rate limited by the project (a few confirmation e-mails per hour by default). A
+  repeated test shows the generic "too many attempts" message instead of a new account.
+- Not verified: a full signed-in session against the live project (needs a confirmed Gmail mailbox),
+  real recovery e-mail delivery, Render hosting, mobile device testing on physical hardware.
 - Bugs found and fixed while exercising cloud mode: duplicate profile row (trigger insert + backend insert),
   unconfirmed-email error shown as a wrong password, disabled accounts able to sign in, access and refresh
   tokens wiped by the session reset, and successful sign-ins counting towards the lockout limit.

@@ -1,14 +1,16 @@
 """Centralised alert and conflict monitoring."""
 
 from flask import Blueprint, jsonify, render_template, request
+from sqlalchemy import case, func
 
 from ..auth import current_user, login_required
 from ..constants import SEVERITY_ORDER
-from ..db import session_scope
+from ..db import read_session, session_scope
 from ..models import Alert, Flight, utcnow
 from ..serializers import serialise_alert
 from ..services.activity import log_activity
-from ..services.alerts import scan, unread_count
+from ..services.alerts import unread_count
+from ..services.monitor import run_scan
 from ..utils import as_int
 
 bp = Blueprint("alerts", __name__)
@@ -26,8 +28,8 @@ def _flight_numbers(db, alerts) -> dict:
 def index():
     severity = request.args.get("severity", "")
     status = request.args.get("status", "open")
-    with session_scope() as db:
-        scan_summary = scan(db)
+    scan_summary = run_scan()
+    with read_session() as db:
         query = db.query(Alert)
         if severity in {"info", "warning", "critical"}:
             query = query.filter(Alert.severity == severity)
@@ -36,13 +38,23 @@ def index():
         alerts = query.order_by(Alert.created_at.desc()).limit(120).all()
         alerts.sort(key=lambda a: (SEVERITY_ORDER.get(a.severity, 3), -a.created_at.timestamp()))
         numbers = _flight_numbers(db, alerts)
+        # One query for every counter in the summary bar.
+        open_case = Alert.status == "open"
+        row = db.query(
+            func.count(case((open_case, 1))),
+            func.count(case(((open_case) & (Alert.severity == "critical"), 1))),
+            func.count(case(((open_case) & (Alert.severity == "warning"), 1))),
+            func.count(case(((open_case) & (Alert.severity == "info"), 1))),
+            func.count(case(((Alert.is_read.is_(False)) & open_case, 1))),
+            func.count(case((Alert.status == "resolved", 1))),
+        ).one()
         counts = {
-            "open": db.query(Alert).filter(Alert.status == "open").count(),
-            "critical": db.query(Alert).filter(Alert.status == "open", Alert.severity == "critical").count(),
-            "warning": db.query(Alert).filter(Alert.status == "open", Alert.severity == "warning").count(),
-            "info": db.query(Alert).filter(Alert.status == "open", Alert.severity == "info").count(),
-            "unread": unread_count(db),
-            "resolved": db.query(Alert).filter(Alert.status == "resolved").count(),
+            "open": row[0],
+            "critical": row[1],
+            "warning": row[2],
+            "info": row[3],
+            "unread": row[4],
+            "resolved": row[5],
         }
     return render_template(
         "pages/alerts.html",
@@ -60,7 +72,7 @@ def api_list():
     status = request.args.get("status", "open")
     severity = request.args.get("severity", "")
     limit = as_int(request.args.get("limit"), 20, 1, 100)
-    with session_scope() as db:
+    with read_session() as db:
         query = db.query(Alert)
         if status in {"open", "resolved"}:
             query = query.filter(Alert.status == status)
@@ -80,8 +92,7 @@ def api_list():
 @bp.post("/api/alerts/scan")
 @login_required
 def api_scan():
-    with session_scope() as db:
-        result = scan(db)
+    result = run_scan(force=True)
     return jsonify(
         {
             "ok": True,

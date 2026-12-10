@@ -352,8 +352,15 @@ create policy user_preferences_own on user_preferences for all to authenticated
 drop policy if exists password_resets_none on password_resets;
 create policy password_resets_none on password_resets for select to authenticated using (false);
 
--- Remove default grants from anonymous visitors.
+-- Grants for signed-in API users. Row Level Security still decides which rows
+-- each person may see or change; without these grants the policies never run.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
+
+-- Remove default grants from anonymous visitors. They get nothing at all.
 revoke all on all tables in schema public from anon;
+revoke all on all sequences in schema public from anon;
 
 -- ---------------------------------------------------------------------------
 -- Seed data is loaded by the application (app/seed.py) so that the same

@@ -43,8 +43,35 @@ def create_app(config_object: type = Config) -> Flask:
     _register_error_handlers(app)
     _register_cli(app)
     _maybe_seed(app)
+    _start_monitor(app)
 
     return app
+
+
+def _start_monitor(app: Flask) -> None:
+    """Re-evaluate alert conditions in the background.
+
+    Running the scan from the background keeps every page a pure read. The
+    scan is idempotent, so several workers may run it.
+    """
+    import threading
+    import time
+
+    if not app.config.get("MONITOR_ENABLED", True):
+        return
+
+    def loop():
+        from .services.monitor import INTERVAL_SECONDS, run_scan
+
+        while True:
+            try:
+                with app.app_context():
+                    run_scan(force=True)
+            except Exception as exc:  # noqa: BLE001 - the monitor must not crash
+                app.logger.warning("Background alert scan failed: %s", exc)
+            time.sleep(INTERVAL_SECONDS)
+
+    threading.Thread(target=loop, name="oatms-monitor", daemon=True).start()
 
 
 def _register_blueprints(app: Flask) -> None:
@@ -95,7 +122,12 @@ def _register_blueprints(app: Flask) -> None:
 
 
 def _register_hooks(app: Flask) -> None:
-    from .auth import csrf_token, current_preferences, current_user, refresh_supabase_session
+    from .auth import csrf_token, current_preferences, current_user, refresh_supabase_session, shell_state
+    from .db import close_request_session
+
+    @app.teardown_appcontext
+    def _close_db(exc):
+        close_request_session(exc)
 
     @app.before_request
     def _before():
@@ -141,10 +173,7 @@ def _register_hooks(app: Flask) -> None:
                     "active": request.endpoint == endpoint,
                 }
             )
-        unread = 0
-        if user:
-            with session_scope() as db:
-                unread = unread_count(db)
+        unread = shell_state()[2] if user else 0
         return {
             "current_user": user,
             "prefs": prefs,

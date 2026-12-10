@@ -4,7 +4,7 @@ from flask import Blueprint, jsonify, render_template, request
 
 from ..auth import admin_required, current_user, login_required
 from ..constants import RUNWAY_STATUSES
-from ..db import session_scope
+from ..db import read_session, session_scope
 from ..models import Flight, Runway, RunwayAllocation, utcnow
 from ..serializers import serialise_allocation, serialise_runway
 from ..services.activity import log_activity
@@ -18,7 +18,7 @@ bp = Blueprint("runways", __name__)
 @bp.get("/runways")
 @login_required
 def index():
-    with session_scope() as db:
+    with read_session() as db:
         runways = db.query(Runway).order_by(Runway.ident).all()
         flights = (
             db.query(Flight)

@@ -4,9 +4,10 @@ Role checks run on the server for every request, not only in the interface.
 """
 
 from flask import Blueprint, jsonify, render_template, request
+from sqlalchemy import func
 
 from ..auth import admin_required, current_user, profile_public
-from ..db import session_scope
+from ..db import read_session, session_scope
 from ..models import ATCInstruction, Flight, Profile, RunwayAllocation, UserPreference, utcnow
 from ..services.activity import log_activity
 
@@ -16,12 +17,17 @@ bp = Blueprint("admin", __name__)
 @bp.get("/users")
 @admin_required
 def index():
-    with session_scope() as db:
+    with read_session() as db:
         users = db.query(Profile).order_by(Profile.created_at.asc()).all()
         counts = {p.id: 0 for p in users}
-        for row in db.query(Flight.created_by).all():
-            if row[0] in counts:
-                counts[row[0]] += 1
+        for creator_id, total in (
+            db.query(Flight.created_by, func.count(Flight.id))
+            .filter(Flight.created_by.isnot(None))
+            .group_by(Flight.created_by)
+            .all()
+        ):
+            if creator_id in counts:
+                counts[creator_id] = total
         summaries = {
             "total": len(users),
             "admins": sum(1 for u in users if u.role == "admin"),
@@ -40,7 +46,7 @@ def index():
 @bp.get("/api/users")
 @admin_required
 def api_list():
-    with session_scope() as db:
+    with read_session() as db:
         users = db.query(Profile).order_by(Profile.created_at.asc()).all()
         return jsonify({"ok": True, "users": [profile_public(u) for u in users]})
 

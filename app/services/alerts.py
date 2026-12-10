@@ -3,29 +3,44 @@
 Every alert has a dedupe key. Running the scan repeatedly does not create
 duplicates, and an open alert is resolved automatically when its condition
 no longer applies.
+
+The scan loads the flights, the runways and the existing alerts once, then
+works in memory. It used to run one query per flight and one per runway, which
+made the dashboard very slow on a remote database.
 """
 
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func
 
 from ..models import ATCInstruction, Alert, Flight, Notam, Runway, WeatherRecord, utcnow
 
 
-def _upsert(db, *, key: str, severity: str, category: str, title: str, message: str,
-            flight_id: str | None = None) -> bool:
-    existing = db.query(Alert).filter(Alert.dedupe_key == key).first()
-    if existing:
-        existing.title = title
-        existing.message = message
-        existing.severity = severity
-        if existing.status == "resolved":
-            existing.status = "open"
-            existing.resolved_at = None
-            existing.is_read = False
-        return False
-    db.add(
-        Alert(
+class _AlertStore:
+    """Alert rows keyed by dedupe key, shared by the whole scan."""
+
+    def __init__(self, db):
+        self.db = db
+        self.existing = {
+            row.dedupe_key: row
+            for row in db.query(Alert).filter(Alert.dedupe_key.isnot(None)).all()
+        }
+        self.created = 0
+
+    def upsert(self, *, key: str, severity: str, category: str, title: str, message: str,
+               flight_id: str | None = None) -> None:
+        current = self.existing.get(key)
+        if current:
+            if (current.title, current.message, current.severity) != (title, message, severity):
+                current.title = title
+                current.message = message
+                current.severity = severity
+            if current.status == "resolved":
+                current.status = "open"
+                current.resolved_at = None
+                current.is_read = False
+            return
+        alert = Alert(
             severity=severity,
             category=category,
             title=title,
@@ -33,36 +48,35 @@ def _upsert(db, *, key: str, severity: str, category: str, title: str, message: 
             flight_id=flight_id,
             dedupe_key=key,
         )
-    )
-    return True
+        self.db.add(alert)
+        self.existing[key] = alert
+        self.created += 1
 
-
-def _resolve_missing(db, active_keys: set[str]) -> int:
-    closed = 0
-    for alert in db.query(Alert).filter(Alert.status == "open", Alert.dedupe_key.isnot(None)).all():
-        if alert.dedupe_key not in active_keys:
-            alert.status = "resolved"
-            alert.resolved_at = utcnow()
-            alert.resolved_by = "auto-monitor"
-            closed += 1
-    return closed
+    def resolve_missing(self, active_keys: set[str]) -> int:
+        closed = 0
+        for key, alert in self.existing.items():
+            if key not in active_keys and alert.status == "open":
+                alert.status = "resolved"
+                alert.resolved_at = utcnow()
+                alert.resolved_by = "auto-monitor"
+                closed += 1
+        return closed
 
 
 def scan(db) -> dict:
     """Re-evaluate simulation conditions. Returns a summary."""
     now = utcnow()
-    created = 0
     keys: set[str] = set()
 
     flights = db.query(Flight).filter(Flight.archived.is_(False)).all()
     runways = db.query(Runway).order_by(Runway.ident).all()
+    store = _AlertStore(db)
 
     for flight in flights:
         if flight.status == "delayed":
             key = f"delay:{flight.id}"
             keys.add(key)
-            created += _upsert(
-                db,
+            store.upsert(
                 key=key,
                 severity="warning",
                 category="schedule",
@@ -76,8 +90,7 @@ def scan(db) -> dict:
         if flight.status == "cancelled":
             key = f"cancel:{flight.id}"
             keys.add(key)
-            created += _upsert(
-                db,
+            store.upsert(
                 key=key,
                 severity="critical",
                 category="schedule",
@@ -90,8 +103,7 @@ def scan(db) -> dict:
                 and now <= flight.scheduled_departure <= now + timedelta(hours=2):
             key = f"no-runway:{flight.id}"
             keys.add(key)
-            created += _upsert(
-                db,
+            store.upsert(
                 key=key,
                 severity="warning",
                 category="planning",
@@ -102,8 +114,7 @@ def scan(db) -> dict:
         if not flight.scheduled_departure and not flight.scheduled_arrival:
             key = f"missing-time:{flight.id}"
             keys.add(key)
-            created += _upsert(
-                db,
+            store.upsert(
                 key=key,
                 severity="info",
                 category="data-quality",
@@ -116,8 +127,7 @@ def scan(db) -> dict:
         if runway.status == "closed":
             key = f"runway-closed:{runway.id}"
             keys.add(key)
-            created += _upsert(
-                db,
+            store.upsert(
                 key=key,
                 severity="critical",
                 category="runway",
@@ -127,8 +137,7 @@ def scan(db) -> dict:
         elif runway.status == "maintenance":
             key = f"runway-maint:{runway.id}"
             keys.add(key)
-            created += _upsert(
-                db,
+            store.upsert(
                 key=key,
                 severity="warning",
                 category="runway",
@@ -137,18 +146,28 @@ def scan(db) -> dict:
             )
 
     # Conflicting runway allocations (should never pass the allocation guard).
+    busy = {
+        runway_id: count
+        for runway_id, count in (
+            db.query(Flight.runway_id, func.count(Flight.id))
+            .filter(
+                Flight.runway_id.isnot(None),
+                Flight.status.in_(["boarding", "taxiing", "landing", "approaching"]),
+            )
+            .group_by(Flight.runway_id)
+            .all()
+        )
+    }
     for runway in runways:
-        active = db.query(Flight).filter(Flight.runway_id == runway.id,
-                                         Flight.status.in_(["boarding", "taxiing", "landing", "approaching"])).all()
-        if len(active) > 1:
+        active = busy.get(runway.id, 0)
+        if active > 1:
             key = f"runway-conflict:{runway.id}"
             keys.add(key)
-            created += _upsert(
-                db,
+            store.upsert(
                 key=key,
                 severity="critical",
                 category="runway",
-                title=f"Runway {runway.ident} has {len(active)} active flights",
+                title=f"Runway {runway.ident} has {active} active flights",
                 message="Release the runway and reallocate one of the flights to prevent a simulated conflict.",
             )
 
@@ -159,8 +178,7 @@ def scan(db) -> dict:
         if weather.visibility_km < 3 or weather.wind_speed_kt > 25:
             key = f"weather:{weather.id}"
             keys.add(key)
-            created += _upsert(
-                db,
+            store.upsert(
                 key=key,
                 severity="warning",
                 category="weather",
@@ -173,8 +191,7 @@ def scan(db) -> dict:
         if weather.visibility_km < 1:
             key = f"weather-lowvis:{weather.id}"
             keys.add(key)
-            created += _upsert(
-                db,
+            store.upsert(
                 key=key,
                 severity="critical",
                 category="weather",
@@ -186,8 +203,7 @@ def scan(db) -> dict:
     for notam in active_notams:
         key = f"notam:{notam.id}"
         keys.add(key)
-        created += _upsert(
-            db,
+        store.upsert(
             key=key,
             severity=notam.severity,
             category="notam",
@@ -201,13 +217,12 @@ def scan(db) -> dict:
                 ATCInstruction.created_at < now - timedelta(minutes=30))
         .all()
     )
+    flight_numbers = {f.id: f.flight_no for f in flights}
     for item in pending[:20]:
         key = f"ack:{item.id}"
         keys.add(key)
-        linked = db.get(Flight, item.flight_id)
-        label = linked.flight_no if linked else "A flight"
-        created += _upsert(
-            db,
+        label = flight_numbers.get(item.flight_id, "A flight")
+        store.upsert(
             key=key,
             severity="warning",
             category="atc",
@@ -219,9 +234,9 @@ def scan(db) -> dict:
             flight_id=item.flight_id,
         )
 
-    resolved = _resolve_missing(db, keys)
+    resolved = store.resolve_missing(keys)
     db.flush()
-    return {"created": created, "resolved": resolved, "open": db.query(Alert).filter(Alert.status == "open").count()}
+    return {"created": store.created, "resolved": resolved, "open": db.query(Alert).filter(Alert.status == "open").count()}
 
 
 def unread_count(db) -> int:

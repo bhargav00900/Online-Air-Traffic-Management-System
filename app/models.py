@@ -139,6 +139,7 @@ class Flight(Base):
         Index("ix_flights_status", "status"),
         Index("ix_flights_scheduled_departure", "scheduled_departure"),
         Index("ix_flights_direction", "direction"),
+        Index("ix_flights_archived_updated", "archived", "updated_at"),
     )
 
 
@@ -173,7 +174,10 @@ class ATCInstruction(Base):
     created_at = Column(DateTime, nullable=False, default=utcnow)
     updated_at = Column(DateTime, nullable=False, default=utcnow, onupdate=utcnow)
 
-    __table_args__ = (Index("ix_atc_flight", "flight_id"),)
+    __table_args__ = (
+        Index("ix_atc_flight", "flight_id"),
+        Index("ix_atc_ack_created", "acknowledged", "created_at"),
+    )
 
 
 class WeatherRecord(Base):
@@ -257,6 +261,8 @@ class ReportHistory(Base):
     record_count = Column(Integer, nullable=False, default=0)
     filename = Column(String(160), nullable=False)
     created_at = Column(DateTime, nullable=False, default=utcnow)
+
+    __table_args__ = (Index("ix_reports_created", "created_at"),)
 
 
 class PasswordReset(Base):

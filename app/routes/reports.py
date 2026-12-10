@@ -7,7 +7,7 @@ from flask import Blueprint, Response, jsonify, render_template, request, send_f
 
 from ..auth import current_user, login_required
 from ..constants import FLIGHT_STATUSES, STATUS_LABELS
-from ..db import session_scope
+from ..db import read_session, session_scope
 from ..models import Flight, ReportHistory, Runway
 from ..services.activity import log_activity
 from ..services.pdf import build_pdf
@@ -21,7 +21,7 @@ bp = Blueprint("reports", __name__)
 @login_required
 def index():
     args = request.args
-    with session_scope() as db:
+    with read_session() as db:
         report = build_report(db, args)
         history = (
             db.query(ReportHistory).order_by(ReportHistory.created_at.desc()).limit(12).all()

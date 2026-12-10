@@ -4,7 +4,7 @@ from flask import Blueprint, current_app, jsonify, render_template, request, ses
 
 from .. import supabase_auth
 from ..auth import current_preferences, current_user, hash_password, login_required, verify_password
-from ..db import session_scope
+from ..db import read_session, session_scope
 from ..models import Profile, UserPreference, utcnow
 from ..services.activity import log_activity
 from ..validators import (
@@ -21,7 +21,7 @@ bp = Blueprint("settings", __name__)
 def index():
     user = current_user()
     prefs = current_preferences()
-    with session_scope() as db:
+    with read_session() as db:
         profile = db.get(Profile, user.id)
         theme = prefs.theme if prefs else "dark"
         time_format = prefs.time_format if prefs else "24h"
