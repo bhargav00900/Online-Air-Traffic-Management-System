@@ -270,6 +270,196 @@ def main():
     print("\n== Offline fallback ==")
     check("Health endpoint works", client.get("/healthz").status_code == 200)
 
+    print("\n== Security & bug regressions ==")
+    # 1. Global session lifetime must not be mutated per login.
+    baseline_lifetime = app.permanent_session_lifetime
+    rem_client = app.test_client()
+    rem_csrf = re.search(r'data-csrf="([^"]+)"', rem_client.get("/login").get_data(as_text=True)).group(1)
+    res_rem = rem_client.post(
+        "/api/auth/login",
+        json={"identifier": "admin01", "password": "Oatms2026!", "remember": True},
+        headers={"X-CSRF-Token": rem_csrf},
+    )
+    check("Remember-me login succeeds", res_rem.status_code == 200)
+    short_client = app.test_client()
+    short_csrf = re.search(r'data-csrf="([^"]+)"', short_client.get("/login").get_data(as_text=True)).group(1)
+    res_short = short_client.post(
+        "/api/auth/login",
+        json={"identifier": "ctrl2026", "password": "Oatms2026!", "remember": False},
+        headers={"X-CSRF-Token": short_csrf},
+    )
+    check("Non-remember login succeeds", res_short.status_code == 200)
+    check(
+        "App permanent_session_lifetime stays unchanged",
+        app.permanent_session_lifetime == baseline_lifetime,
+        app.permanent_session_lifetime,
+    )
+    with rem_client.session_transaction() as s_rem:
+        rem_exp = s_rem.get("expires_at", 0)
+    with short_client.session_transaction() as s_short:
+        short_exp = s_short.get("expires_at", 0)
+        s_short["expires_at"] = 1  # force expiry
+    check("Remember-me session outlives standard session", rem_exp - short_exp > 20 * 86400, (rem_exp, short_exp))
+    check(
+        "Expired session expires_at is rejected",
+        short_client.get("/api/auth/me").status_code == 401,
+    )
+
+    # 2. UserPreference insertion bug & 12h time_format preference.
+    rem_csrf = token(rem_client)
+    # Remove the row right before PATCH /api/prefs so api_prefs handles the missing-row case directly.
+    with app.app_context():
+        from app.db import session_scope
+        from app.models import Profile, UserPreference
+
+        with session_scope() as db:
+            adm = db.query(Profile).filter(Profile.username == "admin01").first()
+            pref_row = db.get(UserPreference, adm.id)
+            if pref_row:
+                db.delete(pref_row)
+    pref_resp = rem_client.patch(
+        "/api/prefs",
+        json={"theme": "light", "time_format": "12h"},
+        headers={"X-CSRF-Token": rem_csrf},
+    )
+    check("PATCH /api/prefs creates missing preference row", pref_resp.status_code == 200, pref_resp.get_json())
+    settings_html = rem_client.get("/settings").get_data(as_text=True)
+    check("12h time format reflected in rendered timestamps", (" AM UTC" in settings_html or " PM UTC" in settings_html))
+    rem_client.patch("/api/prefs", json={"theme": "dark", "time_format": "24h"}, headers={"X-CSRF-Token": rem_csrf})
+
+    # 3. Flight modal runway conflict & synchronization (create, update, cancel release).
+    with app.app_context():
+        from app.db import session_scope
+        from app.models import Runway
+
+        with session_scope() as db:
+            rw_free = db.query(Runway).filter(Runway.ident == "27").first()
+            rw_occ = db.query(Runway).filter(Runway.ident == "09R").first()
+            rw_free_id = rw_free.id
+            rw_occ_id = rw_occ.id
+
+    occ_create = rem_client.post(
+        "/api/flights",
+        json={
+            "flight_no": "SYN101", "airline": "Sync Air", "aircraft_type": "A320",
+            "origin": "PBLX", "destination": "DEL", "direction": "departure",
+            "scheduled_departure": "2026-12-15T10:00", "scheduled_arrival": "2026-12-15T12:00",
+            "runway_id": rw_occ_id, "status": "scheduled",
+        },
+        headers={"X-CSRF-Token": rem_csrf},
+    )
+    check("Creating flight on occupied runway rejected", occ_create.status_code in {409, 422}, occ_create.get_json())
+
+    sync_create = rem_client.post(
+        "/api/flights",
+        json={
+            "flight_no": "SYN102", "airline": "Sync Air", "aircraft_type": "A320",
+            "origin": "PBLX", "destination": "DEL", "direction": "departure",
+            "scheduled_departure": "2026-12-15T10:00", "scheduled_arrival": "2026-12-15T12:00",
+            "runway_id": rw_free_id, "status": "scheduled",
+        },
+        headers={"X-CSRF-Token": rem_csrf},
+    )
+    check("Creating flight with free runway succeeds", sync_create.status_code == 200, sync_create.get_json())
+    sync_id = (sync_create.get_json() or {}).get("flight", {}).get("id")
+    with app.app_context():
+        from app.db import session_scope
+        from app.models import Runway, RunwayAllocation
+
+        with session_scope() as db:
+            rw = db.get(Runway, rw_free_id)
+            alloc = db.query(RunwayAllocation).filter(
+                RunwayAllocation.runway_id == rw_free_id, RunwayAllocation.status == "active"
+            ).first()
+            check("Create flight marks runway occupied and linked", rw.status == "occupied" and rw.assigned_flight_id == sync_id)
+            check("Create flight creates active allocation row", alloc is not None and alloc.flight_id == sync_id)
+
+    sync_clash = rem_client.post(
+        "/api/flights",
+        json={
+            "flight_no": "SYN103", "airline": "Sync Air", "aircraft_type": "A320",
+            "origin": "PBLX", "destination": "BOM", "direction": "departure",
+            "scheduled_departure": "2026-12-15T10:05", "scheduled_arrival": "2026-12-15T11:50",
+            "runway_id": rw_free_id, "status": "scheduled",
+        },
+        headers={"X-CSRF-Token": rem_csrf},
+    )
+    check("Second flight on same runway rejected", sync_clash.status_code in {409, 422}, sync_clash.get_json())
+
+    cancel_resp = rem_client.patch(
+        f"/api/flights/{sync_id}/status",
+        json={"status": "cancelled"},
+        headers={"X-CSRF-Token": rem_csrf},
+    )
+    check("Cancelling flight succeeds", cancel_resp.status_code == 200)
+    with app.app_context():
+        from app.db import session_scope
+        from app.models import Runway
+
+        with session_scope() as db:
+            rw = db.get(Runway, rw_free_id)
+            check("Cancelling flight releases assigned runway", rw.status == "available" and rw.assigned_flight_id is None)
+
+    # 4. Read-only GET API endpoints & radar XSS escaping / status.
+    check("GET /api/flights/<id> works", rem_client.get(f"/api/flights/{sync_id}").status_code == 200)
+    check("GET /api/runways/<id>/allocations works", rem_client.get(f"/api/runways/{rw_free_id}/allocations").status_code == 200)
+    check("GET /api/reports/history works", rem_client.get("/api/reports/history").status_code == 200)
+    check("GET /api/auth/check-username works", rem_client.get("/api/auth/check-username?value=pilot2027").status_code == 200)
+    check("GET /api/auth/check-email works", rem_client.get("/api/auth/check-email?value=pilot2027@gmail.com").status_code == 200)
+
+    radar_js = (ROOT / "app" / "static" / "js" / "radar.js").read_text(encoding="utf-8")
+    check("Radar JS escapes dynamic HTML", "function esc(" in radar_js and "esc(row[1])" in radar_js)
+    check("Radar JS uses approaching status", "'approaching'" in radar_js and "'approach'" not in radar_js)
+
+    # 5. Alerts partial unique index prevents duplicate dedupe_key rows.
+    with app.app_context():
+        from sqlalchemy.exc import IntegrityError
+        from app.db import session_scope
+        from app.models import Alert
+
+        dup_blocked = False
+        try:
+            with session_scope() as db:
+                db.add(Alert(severity="info", category="test", title="A", message="A", dedupe_key="test:dup"))
+                db.flush()
+                db.add(Alert(severity="info", category="test", title="B", message="B", dedupe_key="test:dup"))
+                db.flush()
+        except IntegrityError:
+            dup_blocked = True
+        check("Duplicate alert dedupe_key blocked by unique index", dup_blocked)
+
+    # 6. Spoofed X-Forwarded-For header does not bypass login rate limit when PROXY_FIX_COUNT=0.
+    from app.rate_limit import clear as clear_rate_limit
+
+    clear_rate_limit("login:127.0.0.1")
+    spoof = app.test_client()
+    spoof_csrf = re.search(r'data-csrf="([^"]+)"', spoof.get("/login").get_data(as_text=True)).group(1)
+    rate_limited = False
+    for attempt in range(10):
+        r = spoof.post(
+            "/api/auth/login",
+            json={"identifier": "admin01", "password": "wrong-password"},
+            headers={"X-CSRF-Token": spoof_csrf, "X-Forwarded-For": f"203.0.113.{attempt + 10}"},
+        )
+        if r.status_code == 429:
+            rate_limited = True
+            break
+    check("Spoofed X-Forwarded-For cannot bypass login rate limit", rate_limited)
+    clear_rate_limit("login:127.0.0.1")
+
+    # 7. No-JS POST /login rejects missing CSRF and accepts valid CSRF.
+    nojs = app.test_client()
+    nojs_html = nojs.get("/login").get_data(as_text=True)
+    nojs_csrf = re.search(r'name="csrf_token"\s+value="([^"]+)"', nojs_html).group(1)
+    bad_nojs = nojs.post("/login", data={"identifier": "admin01", "password": "Oatms2026!"}, follow_redirects=False)
+    check("No-JS login rejects missing CSRF token", bad_nojs.status_code == 302 and "/login" in bad_nojs.location)
+    ok_nojs = nojs.post(
+        "/login",
+        data={"identifier": "admin01", "password": "Oatms2026!", "csrf_token": nojs_csrf},
+        follow_redirects=False,
+    )
+    check("No-JS login accepts valid CSRF token", ok_nojs.status_code == 302 and "/dashboard" in ok_nojs.location)
+
     print("\n" + "=" * 60)
     print(f"PASSED: {passed}   FAILED: {len(failed)}")
     if failed:

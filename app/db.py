@@ -106,14 +106,7 @@ class Database:
         # two extra network round trips (BEGIN and COMMIT) per request, which is
         # noticeable on a remote Supabase pooler.
         try:
-            self.read_engine = self.engine.execution_options(
-                isolation_level="AUTOCOMMIT",
-                pool_size=4,
-                max_overflow=2,
-                pool_timeout=15,
-                pool_recycle=600,
-                pool_pre_ping=False,
-            )
+            self.read_engine = self.engine.execution_options(isolation_level="AUTOCOMMIT")
         except Exception:  # noqa: BLE001 - fall back to the normal engine
             self.read_engine = self.engine
         self.read_session_factory = sessionmaker(

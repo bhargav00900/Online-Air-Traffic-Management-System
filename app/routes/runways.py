@@ -35,13 +35,14 @@ def index():
             .all()
         )
         runway_names = {r.id: r.ident for r in runways}
-        for allocation in allocations:
-            if allocation.flight_id not in flight_numbers:
-                flight = db.get(Flight, allocation.flight_id)
-                flight_numbers[allocation.flight_id] = flight.flight_no if flight else "—"
-        other_flights = db.query(Flight).filter(Flight.archived.is_(False)).limit(200).all()
-        for flight in other_flights:
-            flight_numbers.setdefault(flight.id, flight.flight_no)
+        missing_ids = {
+            row.flight_id for row in allocations if row.flight_id not in flight_numbers
+        } | {
+            r.assigned_flight_id for r in runways if r.assigned_flight_id and r.assigned_flight_id not in flight_numbers
+        }
+        if missing_ids:
+            for flight in db.query(Flight).filter(Flight.id.in_(missing_ids)).all():
+                flight_numbers[flight.id] = flight.flight_no
 
         history = [serialise_allocation(a, runway_names.get(a.runway_id, "—"),
                                         flight_numbers.get(a.flight_id, "—")) for a in allocations]
@@ -104,7 +105,7 @@ def api_update(runway_id: str):
             status = str(payload["status"])
             if status not in RUNWAY_STATUSES:
                 return jsonify({"ok": False, "error": "Unknown runway status.", "field": "status"}), 422
-            if status in {"available", "maintenance", "closed"} and runway.assigned_flight_id and status != "available":
+            if status in {"reserved", "maintenance", "closed"} and runway.assigned_flight_id:
                 return jsonify(
                     {
                         "ok": False,
@@ -177,7 +178,7 @@ def api_release(runway_id: str):
 @bp.get("/api/runways/<runway_id>/allocations")
 @login_required
 def api_history(runway_id: str):
-    with session_scope() as db:
+    with read_session() as db:
         runway = db.get(Runway, runway_id)
         if not runway:
             return jsonify({"ok": False, "error": "Runway not found."}), 404
@@ -187,16 +188,20 @@ def api_history(runway_id: str):
             .order_by(RunwayAllocation.allocated_at.desc())
             .all()
         )
-        numbers = {}
-        for row in rows:
-            if row.flight_id not in numbers:
-                flight = db.get(Flight, row.flight_id)
-                numbers[row.flight_id] = flight.flight_no if flight else "—"
+        flight_ids = {row.flight_id for row in rows}
+        numbers = (
+            {f.id: f.flight_no for f in db.query(Flight).filter(Flight.id.in_(flight_ids)).all()}
+            if flight_ids
+            else {}
+        )
         return jsonify(
             {
                 "ok": True,
                 "runway": runway.ident,
-                "allocations": [serialise_allocation(row, runway.ident, numbers[row.flight_id]) for row in rows],
+                "allocations": [
+                    serialise_allocation(row, runway.ident, numbers.get(row.flight_id, "—"))
+                    for row in rows
+                ],
             }
         )
 

@@ -9,7 +9,7 @@ from ..db import read_session, session_scope
 from ..models import Airport, Flight, Runway, utcnow
 from ..serializers import serialise_flight
 from ..services.activity import log_activity
-from ..services.runways import allocation_conflict
+from ..services.runways import BLOCKING_STATUSES, allocate, allocation_conflict, release
 from ..utils import as_int, parse_dt, to_local_input
 from ..validators import validate_flight_no
 
@@ -205,9 +205,15 @@ def _clean_payload(db, payload: dict, existing: Flight | None = None):
         runway = db.get(Runway, runway_id)
         if not runway:
             errors["runway_id"] = "Select a valid runway."
-        elif existing:
-            conflict = allocation_conflict(db, runway_id, existing.id)
-            if conflict and runway.assigned_flight_id != existing.id:
+        else:
+            conflict = allocation_conflict(
+                db,
+                runway_id,
+                existing.id if existing else None,
+                flight_time=data.get("scheduled_departure") or data.get("scheduled_arrival"),
+                flight_status=data.get("status"),
+            )
+            if conflict and runway.assigned_flight_id != (existing.id if existing else None):
                 errors["runway_id"] = conflict
         data["runway_id"] = runway_id
     else:
@@ -256,7 +262,7 @@ def flight_form_payload(flight: Flight | None) -> dict:
 @bp.get("/api/flights/<flight_id>")
 @login_required
 def api_get(flight_id: str):
-    with session_scope() as db:
+    with read_session() as db:
         flight = db.get(Flight, flight_id)
         if not flight:
             return jsonify({"ok": False, "error": "Flight not found."}), 404
@@ -281,12 +287,28 @@ def api_create():
         if errors:
             field, message = next(iter(errors.items()))
             return jsonify({"ok": False, "error": message, "field": field, "errors": errors}), 422
+        runway_id = data.pop("runway_id", None)
         flight = Flight(**data, created_by=user.id if user else None)
         db.add(flight)
         db.flush()
+        runway_map = {}
+        if runway_id:
+            runway = db.get(Runway, runway_id)
+            if not runway:
+                db.rollback()
+                return jsonify({"ok": False, "error": "Select a valid runway.", "field": "runway_id"}), 422
+            problem = allocate(db, runway, flight, user)
+            if problem:
+                db.rollback()
+                return jsonify({"ok": False, "error": problem, "field": "runway_id", "conflict": True}), 409
+            runway_map[runway.id] = runway.ident
         log_activity(db, user, "flight.create", "flight", flight.id,
                      f"Created flight {flight.flight_no} ({flight.origin} to {flight.destination}).")
-        return jsonify({"ok": True, "message": f"Flight {flight.flight_no} created.", "flight": serialise_flight(flight)})
+        return jsonify({
+            "ok": True,
+            "message": f"Flight {flight.flight_no} created.",
+            "flight": serialise_flight(flight, runway_map),
+        })
 
 
 @bp.patch("/api/flights/<flight_id>")
@@ -302,15 +324,42 @@ def api_update(flight_id: str):
         if errors:
             field, message = next(iter(errors.items()))
             return jsonify({"ok": False, "error": message, "field": field, "errors": errors}), 422
+        previous_runway_id = flight.runway_id
+        target_runway_id = data.pop("runway_id", None)
+        if data["status"] in BLOCKING_STATUSES:
+            target_runway_id = None
         changes = []
         for key, value in data.items():
             if getattr(flight, key) != value:
                 changes.append(key)
             setattr(flight, key, value)
+        if target_runway_id != previous_runway_id:
+            changes.append("runway_id")
+        if previous_runway_id and previous_runway_id != target_runway_id:
+            old_runway = db.get(Runway, previous_runway_id)
+            if old_runway and old_runway.assigned_flight_id == flight.id:
+                release(db, old_runway, user, f"Runway unassigned for {flight.flight_no}.")
+            flight.runway_id = None
+        runway_map = {}
+        if target_runway_id:
+            new_runway = db.get(Runway, target_runway_id)
+            if not new_runway:
+                db.rollback()
+                return jsonify({"ok": False, "error": "Select a valid runway.", "field": "runway_id"}), 422
+            if new_runway.assigned_flight_id != flight.id or flight.runway_id != target_runway_id:
+                problem = allocate(db, new_runway, flight, user)
+                if problem:
+                    db.rollback()
+                    return jsonify({"ok": False, "error": problem, "field": "runway_id", "conflict": True}), 409
+            runway_map[new_runway.id] = new_runway.ident
         flight.updated_at = utcnow()
         log_activity(db, user, "flight.update", "flight", flight.id,
                      f"Updated {flight.flight_no}: {', '.join(changes) or 'no field changed'}.")
-        return jsonify({"ok": True, "message": f"Flight {flight.flight_no} updated.", "flight": serialise_flight(flight)})
+        return jsonify({
+            "ok": True,
+            "message": f"Flight {flight.flight_no} updated.",
+            "flight": serialise_flight(flight, runway_map),
+        })
 
 
 @bp.patch("/api/flights/<flight_id>/status")
@@ -341,12 +390,12 @@ def api_status(flight_id: str):
             flight.actual_departure = utcnow()
         if new_status == "landed" and not flight.actual_arrival:
             flight.actual_arrival = utcnow()
-        if new_status == "cancelled" and flight.runway_id:
+        if new_status in BLOCKING_STATUSES and flight.runway_id:
             runway = db.get(Runway, flight.runway_id)
             if runway and runway.assigned_flight_id == flight.id:
-                from ..services.runways import release
-
-                release(db, runway, user, "Flight cancelled.")
+                release(db, runway, user, f"Flight {STATUS_LABELS[new_status].lower()}.")
+            else:
+                flight.runway_id = None
         log_activity(db, user, "flight.status", "flight", flight.id,
                      f"{flight.flight_no} moved from {STATUS_LABELS[previous]} to {STATUS_LABELS[new_status]}.")
         return jsonify(

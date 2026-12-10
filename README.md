@@ -17,7 +17,7 @@ advisories, alert monitoring, PDF reports and an audit trail.
 |---|---|
 | Public URL | **Not deployed yet** — see [Deployment](#7-deployment-supabase--render) |
 | Repository | Local Git repository (see [Git](#git)) |
-| Cloud database | Supabase PostgreSQL (schema ready in `supabase/migrations/0001_init.sql`) |
+| Cloud database | Supabase PostgreSQL (schema ready in `supabase/migrations/`) |
 | Hosting | Render (configuration ready in `render.yaml`) |
 
 Deployment needs accounts that only the project owner can create (Supabase, GitHub, Render).
@@ -110,10 +110,14 @@ app/
   services/          stats, alerts, runways, reports, pdf, activity
   templates/         layouts, partials, pages, auth, errors, macros
   static/            css/app.css, js/*, img/logo.svg
-supabase/migrations/0001_init.sql   PostgreSQL schema, indexes, RLS, triggers
+supabase/migrations/
+  0001_init.sql                    PostgreSQL schema, indexes, RLS, triggers
+  0002_performance_indexes.sql     Query performance indexes
+  0003_harden_profiles_rls.sql     Hardened RLS self-update/status guards & alert dedupe index
 offline/             start.bat and offline instructions
-tests/smoke_test.py  66-check end-to-end test (local mode)
-tests/supabase_mode_test.py  cloud sign-up/sign-in test, tests/stub_supabase.py its stand-in API
+tests/smoke_test.py  91-check end-to-end test (local mode)
+tests/supabase_mode_test.py  52-check cloud sign-up/sign-in test, tests/stub_supabase.py its stand-in API
+tests/verify_rls.py  15-check non-mutating live Postgres RLS verification
 render.yaml          Render blueprint
 requirements.txt     pinned dependencies
 ```
@@ -149,8 +153,10 @@ Change these before any real use. They are demonstration accounts with fictional
 .venv\Scripts\python.exe -m flask --app wsgi seed          :: seed if the database is empty
 .venv\Scripts\python.exe -m flask --app wsgi seed --force  :: reload demo records (keeps user accounts)
 .venv\Scripts\python.exe -m flask --app wsgi create-admin <username> <email> "Full Name"
-.venv\Scripts\python.exe tests/smoke_test.py               :: 66-check end-to-end test
-.venv\Scripts\python.exe scripts/apply_schema.py           :: apply the SQL migration
+.venv\Scripts\python.exe tests/smoke_test.py               :: 91-check end-to-end test
+.venv\Scripts\python.exe tests/supabase_mode_test.py       :: 52-check Supabase mode test
+.venv\Scripts\python.exe tests/verify_rls.py               :: 15-check live Postgres RLS test
+.venv\Scripts\python.exe scripts/apply_schema.py           :: apply all SQL migrations
 .venv\Scripts\python.exe scripts/check_supabase.py         :: check a real Supabase project
 ```
 
@@ -173,6 +179,7 @@ Copy `.env.example` to `.env` and fill in your own values. `.env` is git-ignored
 | `PG_SSL_VERIFY` | `1` (default) checks the database certificate; `0` only if a proxy breaks TLS |
 | `PG_SSL_CA_BUNDLE` | Optional path to another CA file. Default: `certs/prod-ca-2021.crt` |
 | `MONITOR_ENABLED` | `1` (default) runs the alert scan in a background thread; `0` turns it off |
+| `PROXY_FIX_COUNT` | Trusted reverse-proxy hop count (`1` on Render, `0` locally) |
 
 ### 5.1 Test the settings against your own Supabase project
 
@@ -269,8 +276,8 @@ run.
 
 All timestamps are stored as **UTC** (naive) in both SQLite and PostgreSQL, so the cloud and offline
 modes produce the same values. Foreign keys use `ON DELETE SET NULL`/`CASCADE` where appropriate.
-Supabase additionally has Row Level Security, role guards and an `updated_at` trigger
-(`supabase/migrations/0001_init.sql`).
+Supabase additionally has Row Level Security, role/status guards and an `updated_at` trigger
+(`supabase/migrations/0001_init.sql` and `0003_harden_profiles_rls.sql`).
 
 ---
 
@@ -283,7 +290,8 @@ enter them only in the service dashboards.
 
 1. Create a project at <https://supabase.com/dashboard> (free tier). Save the database password.
 2. Apply the schema. Either run `.venv\Scripts\python.exe scripts/apply_schema.py` locally, or open
-   **SQL Editor → New query**, paste all of `supabase/migrations/0001_init.sql` and run it.
+   **SQL Editor → New query** and run `supabase/migrations/0001_init.sql`,
+   `0002_performance_indexes.sql` and `0003_harden_profiles_rls.sql` in order.
 3. **Project Settings → Database → Connection string → Session pooler / URI.** Copy it and convert it to
    the form `postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres`.
    This becomes `DATABASE_URL`.
@@ -315,14 +323,14 @@ git push -u origin main
 2. Fill the `sync: false` variables: `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` and
    `APP_BASE_URL` (your Render URL, e.g. `https://oatms.onrender.com`).
 3. Apply. Build command: `pip install -r requirements.txt`;
-   start command: `gunicorn wsgi:app --workers 2 --threads 4 --timeout 90 --bind 0.0.0.0:$PORT`.
+   start command: `gunicorn wsgi:app --workers 1 --threads 8 --timeout 90 --bind 0.0.0.0:$PORT`.
 
 **Option B — manual web service**
 
 - Runtime: Python 3.12 · Plan: Free · Health check path: `/healthz`
 - Build: `pip install -r requirements.txt`
-- Start: `gunicorn wsgi:app --workers 2 --threads 4 --timeout 90 --bind 0.0.0.0:$PORT`
-- Environment: the variables from the table above, with `AUTH_MODE=supabase` and `COOKIE_SECURE=1`.
+- Start: `gunicorn wsgi:app --workers 1 --threads 8 --timeout 90 --bind 0.0.0.0:$PORT`
+- Environment: the variables from the table above, with `AUTH_MODE=supabase`, `COOKIE_SECURE=1` and `PROXY_FIX_COUNT=1`.
 
 ### 7.4 After the first deploy
 
@@ -355,7 +363,7 @@ no cross-device sync, weather is simulated).
 
 ## 9. Testing summary
 
-`tests/smoke_test.py` runs 66 automated checks against a throwaway database:
+`tests/smoke_test.py` runs 91 automated checks against a throwaway database:
 
 - login page, CSRF token, wrong password, generic error message, admin login, session identity
 - all 13 authenticated pages return 200 with no template errors
@@ -371,7 +379,7 @@ no cross-device sync, weather is simulated).
   default role, admin page blocked
 - logout invalidates the session, health endpoint
 
-Current result: **66 passed, 0 failed**. The generated PDF was also inspected: 4 A4 pages, repeated table
+Current result: **91 passed, 0 failed**. The generated PDF was also inspected: 4 A4 pages, repeated table
 headers, `Page X of Y` on every page, disclaimer on every page.
 
 `tests/supabase_mode_test.py` runs the cloud path (`AUTH_MODE=supabase`) against `tests/stub_supabase.py`,
@@ -380,7 +388,11 @@ does. It covers sign-up, the single profile row, sign-in by username and Gmail, 
 username and email, email confirmation, disabled accounts, role restriction, recovery, password change, the
 fallback when the trigger is missing, and an unreachable service.
 
-Current result: **47 passed, 0 failed**.
+Current result: **52 passed, 0 failed**.
+
+`tests/verify_rls.py` runs 15 non-mutating checks against live PostgreSQL inside a rolled-back transaction,
+confirming non-admin self-elevation/status blocks, disabled-account isolation, admin controls, and
+`password_resets` denial. Current result: **15 passed, 0 failed**.
 
 Manual checks done in the browser: welcome animation, dark/light theme switching with persistence,
 login, dashboard rendering and charts, flight table, and the radar page (sweep, tracks, zoom, controls).
@@ -392,10 +404,10 @@ login, dashboard rendering and charts, flight table, and the radar page (sweep, 
 - Sessions are signed HttpOnly cookies (`SameSite=Lax`, `Secure` when `COOKIE_SECURE=1`).
 - CSRF token required on every mutating API request; logout validates it too.
 - SQL is built through SQLAlchemy (parameterised), never by string concatenation.
-- All user text is escaped by Jinja (HTML context) or by explicit escaping in the two places where the
-  browser builds markup (`app.js`, `flights.js`).
+- All user text is escaped by Jinja (HTML context) or by explicit escaping wherever the browser
+  builds markup (`app.js`, `flights.js`, `charts.js`, `radar.js`).
 - A strict Content-Security-Policy is sent with every response (`script-src 'self'`, no inline scripts).
-- Login and registration are rate limited per IP; recovery requests are limited too.
+- Login and registration are rate limited per IP (`PROXY_FIX_COUNT` resolves the real client IP behind Render's proxy without trusting client-spoofed `X-Forwarded-For` headers); recovery requests are limited too.
 - Login failures are generic and take the same path for unknown users and wrong passwords.
 - Roles are enforced server-side (`@login_required`, `@admin_required`) and in the database (RLS).
 - Secrets come from environment variables; the Supabase key never reaches the browser.
@@ -408,10 +420,10 @@ login, dashboard rendering and charts, flight table, and the radar page (sweep, 
 
 - Radar is a **simulation**, not surveillance. Positions are derived from flight records.
 - Weather is simulated. No live aviation weather feed is integrated (a free feed could be added later).
-- The rate limiter is in-process; with several Render instances it would need shared storage.
-- Supabase mode is verified against a live project for sign-up, the profile trigger, persistence, RLS and
-  role guards. A full signed-in session still needs one confirmed Gmail account, so do that check with the
-  owner's own address (section 7.4).
+- The rate limiter is in-process (`render.yaml` uses `--workers 1 --threads 8` so all threads on a Render instance share counters; with several Render instances it would need shared storage).
+- Supabase mode is verified against a live project for schema, TLS, hardened RLS (`0003_harden_profiles_rls.sql`),
+  sign-up (tested with email confirmation temporarily disabled), and role guards. Email confirmation link
+  delivery and live password recovery emails remain unverified.
 - Email verification and recovery emails exist only in Supabase mode. In offline mode the recovery link
   is written to the server log and `instance/recovery_links.txt` instead of being emailed.
 - Free Render instances sleep; the first request after idle is slow.

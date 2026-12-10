@@ -7,38 +7,53 @@ from ..models import Flight, Runway, RunwayAllocation, utcnow
 BLOCKING_STATUSES = ("cancelled", "landed", "diverted")
 
 
-def allocation_conflict(db, runway_id: str, flight_id: str) -> str | None:
+def allocation_conflict(
+    db,
+    runway_id: str,
+    flight_id: str | None = None,
+    *,
+    flight_time=None,
+    flight_status: str | None = None,
+) -> str | None:
     """Return a human readable conflict message, or None when the allocation is safe."""
     runway = db.get(Runway, runway_id)
     if not runway:
         return "That runway does not exist."
-    flight = db.get(Flight, flight_id)
-    if not flight:
-        return "That flight does not exist."
+
+    if flight_id:
+        flight = db.get(Flight, flight_id)
+        if not flight:
+            return "That flight does not exist."
+        status = flight_status if flight_status is not None else flight.status
+        mine = flight_time if flight_time is not None else (flight.scheduled_departure or flight.scheduled_arrival)
+        label = f"Flight {flight.flight_no}"
+    else:
+        status = flight_status or "scheduled"
+        mine = flight_time
+        label = "This flight"
 
     if runway.status == "closed":
         return f"Runway {runway.ident} is closed and cannot accept an allocation."
     if runway.status == "maintenance":
         return f"Runway {runway.ident} is under maintenance and cannot accept an allocation."
-    if flight.status in BLOCKING_STATUSES:
-        return f"Flight {flight.flight_no} is {flight.status} and cannot hold a runway."
+    if status in BLOCKING_STATUSES:
+        return f"{label} is {status} and cannot hold a runway."
 
-    if runway.assigned_flight_id and runway.assigned_flight_id != flight.id:
+    if runway.assigned_flight_id and runway.assigned_flight_id != flight_id:
         other = db.get(Flight, runway.assigned_flight_id)
         other_no = other.flight_no if other else "another flight"
         return f"Conflict: runway {runway.ident} is already allocated to {other_no}."
+    if runway.status == "occupied" and not runway.assigned_flight_id:
+        return f"Conflict: runway {runway.ident} is currently marked occupied."
 
-    mine = flight.scheduled_departure or flight.scheduled_arrival
-    others = (
-        db.query(Flight)
-        .filter(
-            Flight.runway_id == runway_id,
-            Flight.id != flight.id,
-            Flight.status.notin_(BLOCKING_STATUSES),
-        )
-        .all()
+    query = db.query(Flight).filter(
+        Flight.runway_id == runway_id,
+        Flight.archived.is_(False),
+        Flight.status.notin_(BLOCKING_STATUSES),
     )
-    for other in others:
+    if flight_id:
+        query = query.filter(Flight.id != flight_id)
+    for other in query.all():
         theirs = other.scheduled_departure or other.scheduled_arrival
         if mine and theirs and abs(mine - theirs) < timedelta(minutes=30):
             return (
@@ -52,6 +67,15 @@ def allocate(db, runway: Runway, flight: Flight, actor) -> str | None:
     conflict = allocation_conflict(db, runway.id, flight.id)
     if conflict:
         return conflict
+
+    if flight.runway_id and flight.runway_id != runway.id:
+        old_runway = db.get(Runway, flight.runway_id)
+        if old_runway and old_runway.assigned_flight_id == flight.id:
+            release(db, old_runway, actor, f"Reassigned {flight.flight_no} to runway {runway.ident}.")
+
+    if runway.assigned_flight_id == flight.id and runway.status == "occupied":
+        flight.runway_id = runway.id
+        return None
 
     now = utcnow()
     if runway.assigned_flight_id and runway.assigned_flight_id != flight.id:
@@ -68,7 +92,10 @@ def allocate(db, runway: Runway, flight: Flight, actor) -> str | None:
 
     for open_allocation in (
         db.query(RunwayAllocation)
-        .filter(RunwayAllocation.runway_id == runway.id, RunwayAllocation.status == "active")
+        .filter(
+            ((RunwayAllocation.runway_id == runway.id) | (RunwayAllocation.flight_id == flight.id)),
+            RunwayAllocation.status == "active",
+        )
         .all()
     ):
         open_allocation.status = "released"

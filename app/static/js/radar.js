@@ -15,6 +15,12 @@
   var runways = [];
   try { runways = JSON.parse(stage.getAttribute('data-runways') || '[]'); } catch (error) { runways = []; }
 
+  function esc(value) {
+    return String(value === null || value === undefined ? '' : value).replace(/[&<>"']/g, function (char) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char];
+    });
+  }
+
   var state = {
     tracks: [],
     selected: null,
@@ -144,7 +150,7 @@
       var x = Math.cos(rad) * scaled;
       var y = Math.sin(rad) * scaled;
       var colour = track.direction === 'arrival' ? themeColour('--warn', '#fbbf24') : accent;
-      if (track.status === 'landing' || track.status === 'approach') { colour = themeColour('--danger', '#f87171'); }
+      if (track.status === 'landing' || track.status === 'approaching') { colour = themeColour('--danger', '#f87171'); }
       if (state.selected === track.id) { colour = themeColour('--danger', '#f87171'); }
 
       ctx.save();
@@ -215,10 +221,10 @@
     }
     countEl.textContent = state.tracks.length + ' tracks';
     listEl.innerHTML = state.tracks.map(function (track) {
-      return '<div class="track ' + (state.selected === track.id ? 'is-selected' : '') + '" data-track-id="' + track.id + '">' +
-        '<span class="track__id">' + track.flight_no + '</span>' +
+      return '<div class="track ' + (state.selected === track.id ? 'is-selected' : '') + '" data-track-id="' + esc(track.id) + '">' +
+        '<span class="track__id">' + esc(track.flight_no) + '</span>' +
         '<span class="badge-soft">' + (track.direction === 'arrival' ? 'ARR' : 'DEP') + '</span>' +
-        '<span class="track__meta">' + track.range_nm.toFixed(1) + ' NM</span></div>';
+        '<span class="track__meta">' + esc(track.range_nm.toFixed(1)) + ' NM</span></div>';
     }).join('');
     listEl.querySelectorAll('[data-track-id]').forEach(function (row) {
       row.addEventListener('click', function () { select(row.getAttribute('data-track-id')); });
@@ -239,7 +245,7 @@
       ['Gate', track.gate || '—']
     ];
     detailEl.innerHTML = rows.map(function (row) {
-      return '<div class="stat-line"><span>' + row[0] + '</span><span>' + row[1] + '</span></div>';
+      return '<div class="stat-line"><span>' + esc(row[0]) + '</span><span>' + esc(row[1]) + '</span></div>';
     }).join('') + '<p class="tiny muted mt-12">Simulated track. Not real surveillance data.</p>';
   }
 

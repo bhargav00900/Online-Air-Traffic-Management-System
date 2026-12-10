@@ -7,7 +7,7 @@ services:
     plan: free
     region: singapore
     buildCommand: "pip install --upgrade pip && pip install -r requirements.txt"
-    startCommand: "gunicorn wsgi:app --workers 2 --threads 4 --timeout 90 --bind 0.0.0.0:$PORT"
+    startCommand: "gunicorn wsgi:app --workers 1 --threads 8 --timeout 90 --bind 0.0.0.0:$PORT"
     healthCheckPath: /healthz
     autoDeploy: true
     envVars:
@@ -20,6 +20,8 @@ services:
       - key: COOKIE_SECURE
         value: "1"
       - key: SEED_DEMO_DATA
+        value: "1"
+      - key: PROXY_FIX_COUNT
         value: "1"
       - key: APP_BASE_URL
         sync: false

@@ -22,6 +22,9 @@ from .validators import normalise_email, normalise_username
 
 REMEMBER_DAYS = 30
 LOCAL_SESSION_HOURS = 8
+INVALID_LOGIN_MESSAGE = (
+    "Incorrect username/email or password. Don't have an account? Create a new account first."
+)
 
 
 class AuthProblem(Exception):
@@ -58,15 +61,14 @@ def hash_token(token: str) -> str:
 def _start_session(profile: Profile, remember: bool) -> None:
     session.clear()
     session.permanent = True
+    ttl = timedelta(days=REMEMBER_DAYS) if remember else timedelta(hours=LOCAL_SESSION_HOURS)
+    now = utcnow()
     session["uid"] = profile.id
     session["role"] = profile.role
     session["username"] = profile.username
     session["remember"] = bool(remember)
-    session["issued_at"] = int(utcnow().timestamp())
-    if remember:
-        current_app.permanent_session_lifetime = timedelta(days=REMEMBER_DAYS)
-    else:
-        current_app.permanent_session_lifetime = timedelta(hours=LOCAL_SESSION_HOURS)
+    session["issued_at"] = int(now.timestamp())
+    session["expires_at"] = int((now + ttl).timestamp())
     session["csrf"] = secrets.token_urlsafe(32)
     # The signed-in user changed, so the cached layout state is stale.
     g._shell_state = (profile, None, 0)
@@ -95,6 +97,10 @@ def shell_state() -> tuple[Profile | None, UserPreference | None, int]:
 
     result: tuple[Profile | None, UserPreference | None, int] = (None, None, 0)
     uid = session.get("uid")
+    expires_at = session.get("expires_at")
+    if uid and expires_at is not None and int(utcnow().timestamp()) > int(expires_at):
+        session.clear()
+        uid = None
     if uid:
         unread = (
             select(func.count(Alert.id))
@@ -332,14 +338,16 @@ def authenticate(identifier: str, password: str, ip: str, remember: bool = False
         tokens = None
         if mode == "supabase" and supabase_auth.is_configured():
             if not profile:
-                raise AuthProblem("Incorrect username/email or password.", None, 401)
+                raise AuthProblem(INVALID_LOGIN_MESSAGE, None, 401)
             if not profile.is_active:
                 raise AuthProblem("This account is disabled. Contact an administrator.", None, 403)
             try:
                 result = supabase_auth.sign_in(profile.email, password)
             except supabase_auth.AuthError as exc:
-                hint = " Don't have an account? Create a new account first."
-                raise AuthProblem(exc.message + hint, None, 401) from exc
+                if exc.code == "invalid_credentials":
+                    raise AuthProblem(INVALID_LOGIN_MESSAGE, None, 401) from exc
+                status = 429 if exc.code == "rate_limit" else 401
+                raise AuthProblem(exc.message, None, status) from exc
             tokens = result
             supa_id = str((result.get("user") or {}).get("id") or "").replace("-", "")[:32]
             if supa_id and supa_id != profile.id:
@@ -356,8 +364,7 @@ def authenticate(identifier: str, password: str, ip: str, remember: bool = False
                 profile = linked
         else:
             if not profile or not verify_password(profile.password_hash, password):
-                hint = " Don't have an account? Create a new account first."
-                raise AuthProblem("Incorrect username/email or password." + hint, None, 401)
+                raise AuthProblem(INVALID_LOGIN_MESSAGE, None, 401)
             if not profile.is_active:
                 raise AuthProblem("This account is disabled. Contact an administrator.", None, 403)
 

@@ -20,6 +20,7 @@
 
 <form data-api-form="/api/auth/login" data-success="Signed in." data-reload="0" novalidate
       action="{{ url_for('auth.login_form') }}" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="next" value="{{ next_url }}">
 
   <div class="field" data-field="identifier">

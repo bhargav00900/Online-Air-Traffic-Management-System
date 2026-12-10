@@ -37,14 +37,33 @@ def to_local_input(value: datetime | None) -> str:
     return value.strftime("%Y-%m-%dT%H:%M")
 
 
+def _use_12h() -> bool:
+    try:
+        from flask import g, has_request_context
+
+        if has_request_context():
+            state = getattr(g, "_shell_state", None)
+            prefs = state[1] if state and len(state) > 1 else None
+            if prefs is not None:
+                return prefs.time_format == "12h"
+    except Exception:  # noqa: BLE001
+        pass
+    return False
+
+
 def fmt_dt(value: datetime | None, with_seconds: bool = False) -> str:
     if not value:
         return "—"
+    if _use_12h():
+        fmt = "%d %b %Y %I:%M:%S %p UTC" if with_seconds else "%d %b %Y %I:%M %p UTC"
+        return value.strftime(fmt)
     return value.strftime("%d %b %Y %H:%M" + (":%S" if with_seconds else "") + " UTC")
 
 
 def fmt_time(value: datetime | None) -> str:
-    return value.strftime("%H:%M") if value else "—"
+    if not value:
+        return "—"
+    return value.strftime("%I:%M %p" if _use_12h() else "%H:%M")
 
 
 def fmt_day(value: datetime | None) -> str:
@@ -67,10 +86,7 @@ def initials(name: str) -> str:
 
 
 def client_ip() -> str:
-    forwarded = request.headers.get("X-Forwarded-For", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()[:64]
-    return request.remote_addr or "unknown"
+    return (request.remote_addr or "unknown")[:64]
 
 
 def as_int(value, default=0, minimum=None, maximum=None) -> int:

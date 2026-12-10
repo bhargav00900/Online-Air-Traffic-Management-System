@@ -12,6 +12,7 @@ happens in production, and it is where the double profile creation shows up.
 from __future__ import annotations
 
 import json
+import socket
 import sqlite3
 import threading
 import uuid
@@ -44,6 +45,8 @@ class SupabaseStub:
         self.requests: list[str] = []
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
+        self._conn_lock = threading.Lock()
+        self._connections: set[socket.socket] = set()
 
     # -- lifecycle ---------------------------------------------------------
     def start(self) -> str:
@@ -51,6 +54,18 @@ class SupabaseStub:
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
+
+            def setup(self):
+                super().setup()
+                with stub._conn_lock:
+                    stub._connections.add(self.connection)
+
+            def finish(self):
+                try:
+                    super().finish()
+                finally:
+                    with stub._conn_lock:
+                        stub._connections.discard(self.connection)
 
             def log_message(self, *args):  # keep the test output clean
                 pass
@@ -121,8 +136,20 @@ class SupabaseStub:
 
     def stop(self) -> None:
         if self._server:
+            with self._conn_lock:
+                conns = list(self._connections)
+            for sock in conns:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                try:
+                    sock.close()
+                except OSError:
+                    pass
             self._server.shutdown()
             self._server.server_close()
+            self._server = None
 
     # -- operations --------------------------------------------------------
     def _new_tokens(self, email: str) -> dict:

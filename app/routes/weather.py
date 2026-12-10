@@ -23,11 +23,12 @@ def index():
         )
         latest = observations[0] if observations else None
         notams = db.query(Notam).order_by(Notam.is_active.desc(), Notam.starts_at.desc()).limit(20).all()
-        creators = {}
-        for notam in notams:
-            if notam.created_by and notam.created_by not in creators:
-                profile = db.get(Profile, notam.created_by)
-                creators[notam.created_by] = profile.full_name if profile else None
+        creator_ids = {n.created_by for n in notams if n.created_by}
+        creators = (
+            {p.id: p.full_name for p in db.query(Profile).filter(Profile.id.in_(creator_ids)).all()}
+            if creator_ids
+            else {}
+        )
         notam_rows = [
             {
                 "id": n.id,

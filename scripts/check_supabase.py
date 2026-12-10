@@ -32,7 +32,14 @@ TABLES = (
     "weather_records", "notams", "alerts", "activity_logs", "report_history",
     "user_preferences", "password_resets",
 )
-FUNCTIONS = ("handle_new_auth_user", "guard_profile_role", "touch_updated_at", "is_admin")
+FUNCTIONS = (
+    "handle_new_auth_user",
+    "guard_profile_role",
+    "touch_updated_at",
+    "is_admin",
+    "is_active_account",
+    "profile_immutable_fields_ok",
+)
 
 PLACEHOLDER = re.compile(r"PASTE_|YOUR[-_]|replace-with|your-|xxxx|changeme|<.*>", re.I)
 
@@ -142,6 +149,21 @@ def check_database() -> None:
             ).scalar_one()
             report("PASS" if rls >= len(TABLES) else "FAIL", "row level security",
                    f"enabled on {rls} of {len(TABLES)} tables")
+
+            self_policy = conn.execute(
+                text(
+                    "select with_check from pg_policies "
+                    "where schemaname = 'public' and tablename = 'profiles' and policyname = 'profiles_update_self'"
+                )
+            ).scalar_one_or_none() or ""
+            hardened = "profile_immutable_fields_ok" in self_policy
+            report(
+                "PASS" if hardened else "FAIL",
+                "profile self-update RLS",
+                "role and status locked against self-elevation"
+                if hardened
+                else "missing hardening migration (run scripts/apply_schema.py)",
+            )
 
             if not missing:
                 flights = conn.execute(text("select count(*) from flights")).scalar_one()

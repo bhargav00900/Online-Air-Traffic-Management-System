@@ -7,20 +7,42 @@ from __future__ import annotations
 
 import logging
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for
+from flask.sessions import SecureCookieSessionInterface
 
 from .config import INSTANCE_DIR, Config
-from .db import Database, get_db, session_scope
+from .db import Database, get_db, read_session, session_scope
 from .models import utcnow
-from .services.alerts import unread_count
+
+
+class OatmsSessionInterface(SecureCookieSessionInterface):
+    """Emit per-session cookie expiry without mutating app config."""
+
+    def get_expiration_time(self, app, session):
+        if not session.permanent:
+            return None
+        expires_at = session.get("expires_at")
+        if expires_at is not None:
+            return datetime.fromtimestamp(int(expires_at), tz=timezone.utc)
+        from .auth import LOCAL_SESSION_HOURS, REMEMBER_DAYS
+
+        ttl = timedelta(days=REMEMBER_DAYS) if session.get("remember") else timedelta(hours=LOCAL_SESSION_HOURS)
+        return datetime.now(timezone.utc) + ttl
 
 
 def create_app(config_object: type = Config) -> Flask:
     INSTANCE_DIR.mkdir(parents=True, exist_ok=True)
     app = Flask(__name__, instance_path=str(INSTANCE_DIR))
     app.config.from_object(config_object)
+    app.session_interface = OatmsSessionInterface()
+
+    proxy_count = int(app.config.get("PROXY_FIX_COUNT", 0) or 0)
+    if proxy_count > 0:
+        from werkzeug.middleware.proxy_fix import ProxyFix
+
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=proxy_count, x_proto=1, x_host=1)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -48,16 +70,47 @@ def create_app(config_object: type = Config) -> Flask:
     return app
 
 
+def _acquire_monitor_lock(app: Flask) -> bool:
+    """Ensure at most one worker process per host runs the background monitor."""
+    import os
+
+    lock_path = INSTANCE_DIR / "monitor.lock"
+    handle = open(lock_path, "a+", encoding="utf-8")
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            handle.seek(0)
+            if not handle.read(1):
+                handle.write("1")
+                handle.flush()
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return False
+    app.extensions["monitor_lock"] = handle
+    return True
+
+
 def _start_monitor(app: Flask) -> None:
     """Re-evaluate alert conditions in the background.
 
-    Running the scan from the background keeps every page a pure read. The
-    scan is idempotent, so several workers may run it.
+    Running the scan from the background keeps every page a pure read. Only
+    one worker per host takes the monitor lock; on Postgres, scans are also
+    coordinated with an advisory lock.
     """
     import threading
     import time
 
-    if not app.config.get("MONITOR_ENABLED", True):
+    if not app.config.get("MONITOR_ENABLED", True) or app.config.get("TESTING", False):
+        return
+    if not _acquire_monitor_lock(app):
+        app.logger.info("Background alert scan handled by another worker.")
         return
 
     def loop():
@@ -66,7 +119,7 @@ def _start_monitor(app: Flask) -> None:
         while True:
             try:
                 with app.app_context():
-                    run_scan(force=True)
+                    run_scan(force=False, background=True)
             except Exception as exc:  # noqa: BLE001 - the monitor must not crash
                 app.logger.warning("Background alert scan failed: %s", exc)
             time.sleep(INTERVAL_SECONDS)
@@ -114,7 +167,7 @@ def _register_blueprints(app: Flask) -> None:
     def healthz():
         """Lightweight health probe for Render."""
         try:
-            with session_scope() as db:
+            with read_session() as db:
                 db.execute(__import__("sqlalchemy").text("SELECT 1"))
             return jsonify({"status": "ok", "time": utcnow().isoformat() + "Z"})
         except Exception as exc:  # noqa: BLE001

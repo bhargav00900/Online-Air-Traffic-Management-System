@@ -13,13 +13,13 @@ Application version: 1.0.0
 | Light and dark themes with persistence | ✅ Complete |
 | Welcome animation | ✅ Complete |
 | Authentication (local mode) | ✅ Complete and tested |
-| Authentication (Supabase mode) | ✅ Live project: sign-up, trigger, persistence, RLS and role guards verified, ⚠️ a full signed-in session needs one confirmed Gmail account |
-| Database schema + RLS migration | ✅ Applied to the live project (13 tables, trigger, 13 RLS policies, grants) |
+| Authentication (Supabase mode) | ✅ Live project: sign-up (with confirm email off), trigger, persistence, hardened RLS and role guards verified; ⚠️ email confirmation and recovery email delivery remain unverified |
+| Database schema + RLS migration | ✅ Applied to the live project (`0001`, `0002`, `0003`: 13 tables, trigger, hardened RLS policies, partial unique alert index) |
 | Supabase TLS | ✅ Encrypted and verified with the pinned Supabase root CA (`certs/prod-ca-2021.crt`) |
 | Performance (live project) | ✅ 18-URL benchmark 138.2 s → 13.5–19.1 s; pages 0.15–1.9 s over HTTP; see README §5.2 |
 | PDF and CSV reports | ✅ Complete and verified (4-page A4 PDF inspected) |
 | Offline pen-drive demo | ✅ Launcher and docs ready |
-| Automated tests | ✅ 66/66 local mode (`tests/smoke_test.py`), 47/47 cloud mode (`tests/supabase_mode_test.py`) |
+| Automated tests | ✅ 91/91 local mode (`tests/smoke_test.py`), 52/52 cloud mode (`tests/supabase_mode_test.py`), 15/15 live Postgres RLS (`tests/verify_rls.py`) |
 | Cloud deployment (Render + Supabase) | ❌ **Not deployed** — blocked on owner accounts |
 | Public URL | ❌ None yet |
 
@@ -75,9 +75,9 @@ Application version: 1.0.0
 
 ## 3. Remaining tasks (owner action required)
 
-1. **Confirm one real account and set its role.** Register at `/register` with your own Gmail address,
-   click the link in the confirmation message, sign in, then run
-   `update profiles set role = 'admin' where username = '<your-username>';` in the Supabase SQL editor.
+1. **Re-enable email confirmation and verify confirmation + recovery emails.**
+   Re-enable **Confirm email** in Supabase Authentication settings, register/confirm a Gmail account (or test password recovery via `/forgot-password`), and run
+   `update profiles set role = 'admin' where username = '<your-username>';` in the Supabase SQL editor if you have not promoted your account yet.
 2. **Create a GitHub repository** and push this project.
 3. **Create a Render web service** from `render.yaml` and add the environment variables.
 4. After the first deploy: register a real account, confirm the Gmail address, sign in, download a PDF,
@@ -121,13 +121,18 @@ entering credentials is the owner's decision, and no secret values may be reques
 
 ## 6. Verification performed
 
-- `tests/smoke_test.py`: 66 checks, 0 failures (auth, pages, CRUD, runway conflicts, instructions, weather,
-  advisories, alerts, PDF/CSV, role enforcement, registration rules, logout, health).
-- `tests/supabase_mode_test.py`: 47 checks, 0 failures. Runs `AUTH_MODE=supabase` against
+- `tests/smoke_test.py`: 91 checks, 0 failures (auth, pages, CRUD, runway allocation & flight-modal sync, instructions, weather,
+  advisories, alerts, PDF/CSV, role enforcement, registration rules, session expiry/lifetime, preferences insert + 12h format, radar escaping, rate-limit spoofing protection, logout, health).
+- `tests/supabase_mode_test.py`: 52 checks, 0 failures. Runs `AUTH_MODE=supabase` against
   `tests/stub_supabase.py`, a local stand-in for the Supabase Auth and REST API that also inserts the profile
   row the way the SQL trigger does. Covers: sign-up, single profile row, sign-in by username and by Gmail,
-  token refresh, duplicate username and email, email-confirmation gating, disabled accounts, role restriction,
-  recovery call, password change, the no-trigger fallback and an unreachable service.
+  uniform unknown-user vs wrong-password error messages, token refresh, duplicate username and email,
+  email-confirmation gating, disabled accounts, role restriction, recovery call + access-token reset,
+  audited password change, the no-trigger fallback and an unreachable service.
+- `tests/verify_rls.py`: 15 checks, 0 failures against live Supabase PostgreSQL (inside a rolled-back
+  transaction): controller role/status/email self-elevation blocked, active self `full_name` update allowed,
+  disabled-account isolation, admin promotion of others + self-demotion block, SQL Editor promotion +
+  last-admin protection, and `password_resets` denial.
 - PDF inspected with `pypdf`: 4 pages for 46 records, `Page X of Y` on every page, repeated table header on
   pages 2–4, disclaimer on every page, filename `oatms-all-report-YYYYMMDD-HHMM.pdf`.
 - Browser checks (local, 5000): welcome animation, login flow, dashboard in dark and light themes, flight
@@ -140,8 +145,8 @@ entering credentials is the owner's decision, and no secret values may be reques
   protected, promotion by SQL working, test account removed afterwards.
 - Supabase sign-up is rate limited by the project (a few confirmation e-mails per hour by default). A
   repeated test shows the generic "too many attempts" message instead of a new account.
-- Not verified: a full signed-in session against the live project (needs a confirmed Gmail mailbox),
-  real recovery e-mail delivery, Render hosting, mobile device testing on physical hardware.
+- Not verified: live email confirmation link flow (tested only with confirmation temporarily disabled) and
+  real password recovery e-mail delivery, Render hosting, and mobile device testing on physical hardware.
 - Bugs found and fixed while exercising cloud mode: duplicate profile row (trigger insert + backend insert),
   unconfirmed-email error shown as a wrong password, disabled accounts able to sign in, access and refresh
   tokens wiped by the session reset, and successful sign-ins counting towards the lockout limit.
@@ -151,8 +156,9 @@ entering credentials is the owner's decision, and no secret values may be reques
 ## 7. How another agent should continue
 
 1. Read this file, then `README.md` sections 3–7.
-2. Run `.venv/Scripts/python.exe tests/smoke_test.py` (expect 66 passes) and
-   `.venv/Scripts/python.exe tests/supabase_mode_test.py` (expect 47 passes). If the venv is missing:
+2. Run `.venv/Scripts/python.exe tests/smoke_test.py` (expect 91 passes),
+   `.venv/Scripts/python.exe tests/supabase_mode_test.py` (expect 52 passes), and
+   `.venv/Scripts/python.exe tests/verify_rls.py` (expect 15 passes against Postgres). If the venv is missing:
    `py -m venv .venv && .venv\Scripts\python.exe -m pip install -r requirements.txt`.
 3. Start locally with `.venv\Scripts\python.exe run.py` and sign in as `admin01 / Oatms2026!`.
 4. For cloud work: the owner must supply Supabase/GitHub/Render access. Do not ask for secret values in chat;
@@ -179,6 +185,7 @@ app/templates/pages/*.html module pages
 app/static/css/app.css     design system
 tests/smoke_test.py        end-to-end checks
 supabase/migrations/0001_init.sql  PostgreSQL + RLS
+supabase/migrations/0003_harden_profiles_rls.sql  Hardened RLS & guards
 offline/start.bat          pen-drive launcher
 render.yaml                deployment blueprint
 ```

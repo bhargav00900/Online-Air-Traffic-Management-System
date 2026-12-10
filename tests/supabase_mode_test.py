@@ -39,7 +39,7 @@ os.environ["APP_BASE_URL"] = "http://127.0.0.1:5000"
 from app import create_app, supabase_auth  # noqa: E402
 from app.config import Config  # noqa: E402
 from app.db import session_scope  # noqa: E402
-from app.models import Profile  # noqa: E402
+from app.models import ActivityLog, Profile  # noqa: E402
 
 supabase_auth.Config.SUPABASE_URL = BASE_URL
 supabase_auth.Config.SUPABASE_ANON_KEY = ANON_KEY
@@ -161,6 +161,15 @@ def main() -> int:
     check("Error message is generic", "Incorrect username/email or password" in error, error)
     check("Error offers account creation", "Create a new account" in error, error)
 
+    unknown = app.test_client()
+    unknown_resp = login(unknown, "nobody999", "Wrong2026")
+    unknown_error = (unknown_resp.get_json() or {}).get("error", "")
+    check(
+        "Unknown user error matches wrong-password message identically",
+        unknown_resp.status_code == 401 and unknown_error == error,
+        (unknown_resp.status_code, unknown_error, error),
+    )
+
     response = login(fresh, "captain01", "Runway2026")
     check("Correct password accepted", response.status_code == 200, (response.status_code, response.get_json()))
 
@@ -213,6 +222,11 @@ def main() -> int:
     message = (response.get_json() or {}).get("error", "")
     check("Unconfirmed sign-in refused", response.status_code == 401, response.status_code)
     check("Unconfirmed message explains the email step", "confirm your email" in message.lower(), message)
+    check(
+        "Unconfirmed message omits unrelated sign-up hint",
+        "create a new account" not in message.lower(),
+        message,
+    )
 
     STUB.users["tower.oatms@gmail.com"]["confirmed"] = True
     response = login(pending, "tower07", "Tower2026")
@@ -267,6 +281,26 @@ def main() -> int:
     check("Old password no longer works", response.status_code == 401, response.status_code)
     response = login(after, "captain01", "Skyline2027")
     check("New password works", response.status_code == 200, (response.status_code, response.get_json()))
+    with app.app_context():
+        with session_scope() as db:
+            pw_log = (
+                db.query(ActivityLog)
+                .filter(ActivityLog.action == "profile.password", ActivityLog.actor_name == "captain01")
+                .first()
+            )
+            check("Password change in Supabase mode is audited", pw_log is not None)
+
+    print("\n== Recovery token password update ==")
+    access_tok = next(iter(STUB.access_tokens.keys()))
+    reset_client = app.test_client()
+    reset_headers = csrf_headers(reset_client, "/reset-password")
+    reset_resp = reset_client.post(
+        "/api/auth/reset",
+        json={"access_token": access_tok, "password": "Runway2028", "confirm_password": "Runway2028"},
+        headers=reset_headers,
+    )
+    check("Recovery access_token updates password", reset_resp.status_code == 200, reset_resp.get_json())
+    check("Updated recovery password signs in", login(app.test_client(), "captain01", "Runway2028").status_code == 200)
 
     print("\n== Sign-up without the SQL trigger ==")
     STUB.create_trigger_profile = False

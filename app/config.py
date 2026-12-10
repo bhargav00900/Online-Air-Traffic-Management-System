@@ -5,6 +5,7 @@ All secrets come from environment variables (see .env.example).
 
 import os
 import re
+from datetime import timedelta
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -71,7 +72,13 @@ class Config:
     SESSION_COOKIE_NAME = "oatms_session"
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
-    PERMANENT_SESSION_LIFETIME = 60 * 60 * 8  # 8 hours for non-"remember me" sessions
+    # Upper bound accepted by Flask's signed cookie serializer; actual per-user
+    # expiry (8h default vs 30d remember-me) is enforced in OatmsSessionInterface
+    # and shell_state() without mutating app config.
+    PERMANENT_SESSION_LIFETIME = timedelta(days=30)
+
+    # Number of trusted reverse proxies in front of Flask (1 on Render, 0 locally).
+    PROXY_FIX_COUNT = max(0, int(os.getenv("PROXY_FIX_COUNT", "0") or 0))
 
     JSON_SORT_KEYS = False
     MAX_CONTENT_LENGTH = 2 * 1024 * 1024  # reject oversized request bodies

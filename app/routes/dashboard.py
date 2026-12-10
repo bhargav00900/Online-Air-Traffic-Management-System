@@ -3,7 +3,7 @@
 from flask import Blueprint, jsonify, render_template
 
 from ..auth import current_user, login_required
-from ..db import read_session, session_scope
+from ..db import read_session
 from ..serializers import serialise_alert, serialise_flight, serialise_instruction, serialise_weather
 from ..services.monitor import run_scan
 from ..services.stats import dashboard_payload

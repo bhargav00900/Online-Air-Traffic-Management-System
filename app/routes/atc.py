@@ -1,6 +1,7 @@
 """Simulated ATC instruction management."""
 
 from flask import Blueprint, jsonify, render_template, request
+from sqlalchemy import case, func
 
 from ..auth import admin_required, current_user, login_required
 from ..constants import CATEGORY_LABELS, INSTRUCTION_CATEGORIES
@@ -54,15 +55,20 @@ def index():
             .all()
         )
         numbers = {f.id: f.flight_no for f in flights}
-        for item in items:
-            if item.flight_id not in numbers:
-                flight = db.get(Flight, item.flight_id)
-                numbers[item.flight_id] = flight.flight_no if flight else "—"
+        missing_ids = {item.flight_id for item in items if item.flight_id not in numbers}
+        if missing_ids:
+            for flight in db.query(Flight).filter(Flight.id.in_(missing_ids)).all():
+                numbers[flight.id] = flight.flight_no
 
+        counts = db.query(
+            func.count(ATCInstruction.id),
+            func.count(case((ATCInstruction.acknowledged.is_(False), 1))),
+            func.count(case((ATCInstruction.acknowledged.is_(True), 1))),
+        ).one()
         summaries = {
-            "total": db.query(ATCInstruction).count(),
-            "pending": db.query(ATCInstruction).filter(ATCInstruction.acknowledged.is_(False)).count(),
-            "acknowledged": db.query(ATCInstruction).filter(ATCInstruction.acknowledged.is_(True)).count(),
+            "total": counts[0],
+            "pending": counts[1],
+            "acknowledged": counts[2],
         }
 
         history = [

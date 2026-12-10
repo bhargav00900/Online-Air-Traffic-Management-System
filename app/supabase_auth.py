@@ -44,7 +44,8 @@ def _post(path: str, payload: dict, params: dict | None = None) -> dict:
         raise AuthError("Authentication service is unreachable. Please try again.", "network") from exc
     data = _safe_json(resp)
     if resp.status_code >= 400:
-        raise AuthError(_message(data, resp.status_code), _code(data, resp.status_code))
+        message, code = _classify(data, resp.status_code)
+        raise AuthError(message, code)
     return data
 
 
@@ -55,28 +56,31 @@ def _safe_json(resp) -> dict:
         return {}
 
 
-def _message(data: dict, status: int) -> str:
-    """Map a Supabase error to a short message that does not leak accounts."""
+def _classify(data: dict, status: int) -> tuple[str, str]:
+    """Map a Supabase error to a canonical (message, code) pair."""
     text = str(data.get("msg") or data.get("error_description") or data.get("message") or "").lower()
     code = str(data.get("error_code") or "").lower()
     if "already registered" in text or "already been registered" in text or code == "user_already_exists":
-        return "An account may already exist with this email. Try signing in or recovering your account."
+        return (
+            "An account may already exist with this email. Try signing in or recovering your account.",
+            "user_already_exists",
+        )
     if "email not confirmed" in text or code == "email_not_confirmed" or "not confirmed" in text:
-        return "Please confirm your email address before signing in."
-    if "rate limit" in text or status == 429:
-        return "Too many attempts. Please wait a moment and try again."
-    if "invalid login" in text or "invalid_grant" in text or "invalid credentials" in text:
-        return "Incorrect username/email or password."
+        return ("Please confirm your email address before signing in.", "email_not_confirmed")
+    if "rate limit" in text or status == 429 or "rate_limit" in code:
+        return ("Too many attempts. Please wait a moment and try again.", "rate_limit")
+    if (
+        "invalid login" in text
+        or "invalid_grant" in text
+        or "invalid credentials" in text
+        or code in {"invalid_credentials", "invalid_grant"}
+    ):
+        return ("Incorrect username/email or password.", "invalid_credentials")
     if "password" in text and ("least" in text or "weak" in text or code == "weak_password"):
-        return "Password must contain at least 8 characters."
+        return ("Password must contain at least 8 characters.", "weak_password")
     if status == 400:
-        return "Incorrect username/email or password."
-    return "Sign-in failed. Please check your details and try again."
-
-
-def _code(data: dict, status: int) -> str:
-    text = str(data.get("msg") or data.get("error_code") or data.get("error") or "").lower()
-    return text.replace(" ", "_")[:60] or f"http_{status}"
+        return ("Incorrect username/email or password.", "invalid_credentials")
+    return ("Sign-in failed. Please check your details and try again.", f"http_{status}")
 
 
 def sign_up(email: str, password: str, metadata: dict) -> dict:

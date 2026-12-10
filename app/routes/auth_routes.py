@@ -23,7 +23,7 @@ from ..auth import (
     register_user,
     request_password_reset,
 )
-from ..db import session_scope
+from ..db import read_session, session_scope
 from ..models import Profile
 from ..utils import client_ip
 from ..validators import (
@@ -35,8 +35,6 @@ from ..validators import (
 )
 
 bp = Blueprint("auth", __name__)
-
-MAX_ATTEMPTS_MESSAGE = "Too many attempts"
 
 
 def _safe_next(value: str | None) -> str:
@@ -64,6 +62,10 @@ def login():
 @bp.post("/login")
 def login_form():
     """No-JavaScript fallback for the login form."""
+    token = request.form.get("csrf_token", "")
+    if not token or not secrets.compare_digest(token, session.get("csrf", "")):
+        flash("Your security token expired. Reload the page.", "error")
+        return redirect(url_for("auth.login"))
     identifier = request.form.get("identifier", "")
     password = request.form.get("password", "")
     remember = request.form.get("remember") == "on"
@@ -203,7 +205,7 @@ def api_check_username():
     problem = validate_username(value)
     if problem:
         return jsonify({"ok": True, "available": False, "error": problem})
-    with session_scope() as db:
+    with read_session() as db:
         exists = db.query(Profile).filter(Profile.username == value).first() is not None
     return jsonify(
         {
@@ -220,7 +222,7 @@ def api_check_email():
     problem = validate_email(value)
     if problem:
         return jsonify({"ok": True, "available": False, "error": problem})
-    with session_scope() as db:
+    with read_session() as db:
         exists = db.query(Profile).filter(Profile.email == value).first() is not None
     return jsonify(
         {

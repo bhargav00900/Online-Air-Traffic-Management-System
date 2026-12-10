@@ -130,7 +130,7 @@ def csv_export():
 @bp.get("/api/reports/history")
 @login_required
 def api_history():
-    with session_scope() as db:
+    with read_session() as db:
         rows = db.query(ReportHistory).order_by(ReportHistory.created_at.desc()).limit(50).all()
         return jsonify(
             {

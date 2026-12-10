@@ -5,13 +5,12 @@ import hashlib
 from flask import Blueprint, jsonify, render_template
 
 from ..auth import login_required
+from ..constants import TERMINAL_STATUSES
 from ..db import read_session
 from ..models import Flight, Runway, utcnow
 from ..utils import iso
 
 bp = Blueprint("radar", __name__)
-
-TERMINAL = {"landed", "cancelled", "diverted"}
 
 
 def _seed(flight_no: str) -> int:
@@ -66,7 +65,7 @@ def api_tracks():
     with read_session() as db:
         flights = (
             db.query(Flight)
-            .filter(Flight.archived.is_(False), Flight.status.notin_(list(TERMINAL)))
+            .filter(Flight.archived.is_(False), Flight.status.notin_(list(TERMINAL_STATUSES)))
             .order_by(Flight.scheduled_departure.asc())
             .limit(40)
             .all()

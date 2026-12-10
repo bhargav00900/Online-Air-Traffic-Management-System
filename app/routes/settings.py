@@ -92,6 +92,12 @@ def api_password():
             supabase_auth.update_password(result.get("access_token", ""), new_password)
         except supabase_auth.AuthError as exc:
             return jsonify({"ok": False, "error": exc.message, "field": "current_password"}), 400
+        if result.get("access_token"):
+            session["access_token"] = result.get("access_token")
+            session["refresh_token"] = result.get("refresh_token")
+            session["token_exp"] = int(utcnow().timestamp()) + int(result.get("expires_in") or 3600)
+        with session_scope() as db:
+            log_activity(db, user, "profile.password", "profile", user.id, "Password changed.")
     else:
         with session_scope() as db:
             profile = db.get(Profile, user.id)
@@ -127,8 +133,9 @@ def api_prefs():
     payload = request.get_json(silent=True) or {}
     user = current_user()
     with session_scope() as db:
-        prefs = db.get(UserPreference, user.id) or UserPreference(user_id=user.id)
-        if prefs.user_id not in [user.id]:
+        prefs = db.get(UserPreference, user.id)
+        if prefs is None:
+            prefs = UserPreference(user_id=user.id)
             db.add(prefs)
         if "theme" in payload:
             if payload["theme"] not in {"dark", "light"}:

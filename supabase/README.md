@@ -1,8 +1,10 @@
 # Supabase setup
 
 1. Create a free project at <https://supabase.com/dashboard>.
-2. Open **SQL Editor → New query**, paste the whole of `migrations/0001_init.sql` and run it.
-   It creates 13 tables, indexes, checks, an `updated_at` trigger, role guards and Row Level Security policies.
+2. Run `.venv\Scripts\python.exe scripts/apply_schema.py` locally, or open
+   **SQL Editor → New query** and run `migrations/0001_init.sql`,
+   `migrations/0002_performance_indexes.sql` and `migrations/0003_harden_profiles_rls.sql` in order.
+   It creates 13 tables, indexes, checks, an `updated_at` trigger, role/status guards and hardened Row Level Security policies.
 3. **Project Settings → Database → Connection string → Session pooler (URI)**. Copy it and use it as
    `DATABASE_URL`, for example:
 

@@ -128,7 +128,7 @@ DEMO_FLIGHTS = [
     ("OA620", "Orion Atlantic", "A321", "BLR", BASE_AIRPORT, "arrival", "landed", -5800, -5700, "A11", None, 0, 0, "Completed sector four days ago."),
     ("NB731", "Nimbus Air", "B738", BASE_AIRPORT, "HYD", "departure", "landed", -6000, -5900, "B12", None, 0, 0, "Completed rotation."),
     ("CC840", "Cirrus Connect", "A320", "SIN", BASE_AIRPORT, "arrival", "landed", -7200, -7100, "C12", None, 0, 0, "Completed overnight sector."),
-    ("VG905", "Vega Regional", "AT76", BASE_AIRPORT, "COK", "departure", "landed", -7450, -7300, "C15", None, 0, 0, "Completed sector five days ago."),
+    ("VG915", "Vega Regional", "AT76", BASE_AIRPORT, "COK", "departure", "landed", -7450, -7300, "C15", None, 0, 0, "Completed sector five days ago."),
     ("OA950", "Orion Atlantic", "A320", BASE_AIRPORT, "DEL", "departure", "landed", -8600, -8450, "A14", None, 0, 0, "Completed sector six days ago."),
     ("PC961", "Polaris Cargo", "B744", "HND", BASE_AIRPORT, "arrival", "landed", -8800, -8700, "D04", None, 0, 0, "Cargo rotation completed."),
 ]

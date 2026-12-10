@@ -18,6 +18,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import declarative_base
 
@@ -232,7 +233,16 @@ class Alert(Base):
     resolved_at = Column(DateTime, nullable=True)
     resolved_by = Column(String(120), nullable=True)
 
-    __table_args__ = (Index("ix_alerts_status", "status"),)
+    __table_args__ = (
+        Index("ix_alerts_status", "status"),
+        Index(
+            "ux_alerts_dedupe",
+            "dedupe_key",
+            unique=True,
+            sqlite_where=text("dedupe_key IS NOT NULL"),
+            postgresql_where=text("dedupe_key IS NOT NULL"),
+        ),
+    )
 
 
 class ActivityLog(Base):
