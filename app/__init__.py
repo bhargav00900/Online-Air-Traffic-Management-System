@@ -8,11 +8,12 @@ from __future__ import annotations
 import logging
 import secrets
 from datetime import datetime, timedelta, timezone
+from tempfile import gettempdir
 
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for
 from flask.sessions import SecureCookieSessionInterface
 
-from .config import INSTANCE_DIR, Config
+from .config import INSTANCE_DIR, VERCEL_RUNTIME, Config
 from .db import Database, get_db, read_session, session_scope
 from .models import utcnow
 
@@ -33,8 +34,7 @@ class OatmsSessionInterface(SecureCookieSessionInterface):
 
 
 def create_app(config_object: type = Config) -> Flask:
-    INSTANCE_DIR.mkdir(parents=True, exist_ok=True)
-    app = Flask(__name__, instance_path=str(INSTANCE_DIR))
+    app = Flask(__name__, instance_path=gettempdir() if VERCEL_RUNTIME else str(INSTANCE_DIR))
     app.config.from_object(config_object)
     app.session_interface = OatmsSessionInterface()
 
@@ -46,8 +46,18 @@ def create_app(config_object: type = Config) -> Flask:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
+    uri = app.config["SQLALCHEMY_DATABASE_URI"]
+    if VERCEL_RUNTIME:
+        if app.config["AUTH_MODE"] != "supabase" or not uri.startswith("postgresql+"):
+            raise RuntimeError("Vercel requires Supabase authentication and a PostgreSQL DATABASE_URL.")
+        if not app.config["SECRET_KEY"] or app.config["SECRET_KEY"].startswith("oatms-dev-only"):
+            raise RuntimeError("Set a private, persistent SECRET_KEY in the Vercel environment.")
     if app.config["AUTH_MODE"] == "supabase":
+        if not uri or (uri.startswith("sqlite") and not app.testing):
+            raise RuntimeError("Supabase mode requires a PostgreSQL DATABASE_URL.")
         if not (app.config["SUPABASE_URL"] and app.config["SUPABASE_ANON_KEY"]):
+            if VERCEL_RUNTIME:
+                raise RuntimeError("Set SUPABASE_URL and SUPABASE_ANON_KEY in the Vercel environment.")
             app.logger.warning(
                 "AUTH_MODE=supabase but Supabase settings are missing. Falling back to local authentication."
             )
@@ -55,17 +65,21 @@ def create_app(config_object: type = Config) -> Flask:
     if app.config["SECRET_KEY"].startswith("oatms-dev-only"):
         app.logger.warning("Using the development SECRET_KEY. Set SECRET_KEY in the environment for production.")
 
-    database = Database(app.config["SQLALCHEMY_DATABASE_URI"])
+    if app.config["AUTH_MODE"] == "local":
+        INSTANCE_DIR.mkdir(parents=True, exist_ok=True)
+    database = Database(uri)
     app.extensions["db"] = database
-    database.create_all()
+    if not VERCEL_RUNTIME:
+        database.create_all()
 
     _register_blueprints(app)
     _register_hooks(app)
     _register_template_helpers(app)
     _register_error_handlers(app)
     _register_cli(app)
-    _maybe_seed(app)
-    _start_monitor(app)
+    if not VERCEL_RUNTIME:
+        _maybe_seed(app)
+        _start_monitor(app)
 
     return app
 
@@ -75,6 +89,7 @@ def _acquire_monitor_lock(app: Flask) -> bool:
     import os
 
     lock_path = INSTANCE_DIR / "monitor.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
     handle = open(lock_path, "a+", encoding="utf-8")
     try:
         if os.name == "nt":

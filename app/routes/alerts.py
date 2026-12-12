@@ -4,6 +4,7 @@ from flask import Blueprint, jsonify, render_template, request
 from sqlalchemy import case, func
 
 from ..auth import current_user, login_required
+from ..config import VERCEL_RUNTIME
 from ..constants import SEVERITY_ORDER
 from ..db import read_session, session_scope
 from ..models import Alert, Flight, utcnow
@@ -69,6 +70,9 @@ def index():
 @bp.get("/api/alerts")
 @login_required
 def api_list():
+    if VERCEL_RUNTIME:
+        # The notification poll runs on every signed-in page, even on radar.
+        run_scan()
     status = request.args.get("status", "open")
     severity = request.args.get("severity", "")
     limit = as_int(request.args.get("limit"), 20, 1, 100)

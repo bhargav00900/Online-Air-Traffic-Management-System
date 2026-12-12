@@ -9,6 +9,7 @@ from flask import current_app, g, has_request_context
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
+from .config import VERCEL_RUNTIME
 from .models import Base
 
 CERT_DIR = Path(__file__).resolve().parent.parent / "certs"
@@ -90,7 +91,8 @@ class Database:
             kwargs["pool_recycle"] = 600
             # A pre-ping is one extra network round trip on every checkout. The
             # pool recycles connections before the pooler closes an idle session.
-            kwargs["pool_pre_ping"] = False
+            # A suspended function can resume with idle connections already closed.
+            kwargs["pool_pre_ping"] = VERCEL_RUNTIME
         self.engine = create_engine(uri, **kwargs)
         if uri.startswith("sqlite"):
 

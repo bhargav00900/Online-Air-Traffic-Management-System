@@ -12,8 +12,10 @@ from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 INSTANCE_DIR = BASE_DIR / "instance"
+VERCEL_RUNTIME = os.getenv("VERCEL") == "1"
 
-load_dotenv(BASE_DIR / ".env")
+if not VERCEL_RUNTIME:
+    load_dotenv(BASE_DIR / ".env")
 
 
 def _postgres_driver() -> str:
@@ -49,7 +51,6 @@ def _normalise_db_url(url: str) -> str:
 
 
 def _default_sqlite() -> str:
-    INSTANCE_DIR.mkdir(parents=True, exist_ok=True)
     return f"sqlite:///{(INSTANCE_DIR / 'oatms.db').as_posix()}"
 
 
@@ -59,14 +60,17 @@ def _flag(name: str, default: str = "0") -> bool:
 
 class Config:
     SECRET_KEY = os.getenv("SECRET_KEY", "oatms-dev-only-secret-change-me")
-    SQLALCHEMY_DATABASE_URI = _normalise_db_url(os.getenv("DATABASE_URL", "")) or _default_sqlite()
+    AUTH_MODE = os.getenv("AUTH_MODE", "supabase" if VERCEL_RUNTIME else "local").strip().lower()
+    SQLALCHEMY_DATABASE_URI = _normalise_db_url(os.getenv("DATABASE_URL", ""))
+    if not SQLALCHEMY_DATABASE_URI and AUTH_MODE == "local" and not VERCEL_RUNTIME:
+        SQLALCHEMY_DATABASE_URI = _default_sqlite()
 
-    AUTH_MODE = os.getenv("AUTH_MODE", "local").strip().lower()
     SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
     SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
 
     APP_BASE_URL = os.getenv("APP_BASE_URL", "http://127.0.0.1:5000").rstrip("/")
     COOKIE_SECURE = _flag("COOKIE_SECURE")
+    SESSION_COOKIE_SECURE = VERCEL_RUNTIME or COOKIE_SECURE
     SEED_DEMO_DATA = _flag("SEED_DEMO_DATA", "1")
 
     SESSION_COOKIE_NAME = "oatms_session"

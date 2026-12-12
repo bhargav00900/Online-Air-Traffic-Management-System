@@ -347,6 +347,21 @@ Free Render services sleep after inactivity; the first request can take ~30 s.
 
 ---
 
+### Vercel with an existing Supabase database
+
+Vercel loads the Flask application from `wsgi.py`. Use the existing migrated Supabase
+database and set `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, a stable private
+`SECRET_KEY`, and `APP_BASE_URL` (the public HTTPS origin) in Vercel. Set
+`AUTH_MODE=supabase` and keep database TLS verification enabled. Include the deployed
+origin and its recovery redirect in Supabase Authentication URL Configuration.
+
+When Vercel sets `VERCEL=1`, startup skips schema creation, demonstration seeding and
+the background thread. Flask uses the runtime temporary directory (`/tmp` on Vercel)
+for scratch space. Persistent records stay in PostgreSQL. Alert scans run on dashboard
+and alerts page visits, on notification polls while a user has the site open, and on
+manual scans. No scan runs while the app is idle. The Flask rate limiter is per function
+instance. Check `/healthz` for database connectivity and `/login` for the sign-in page.
+
 ## 8. Offline demonstration (pen drive)
 
 See [`offline/README.md`](offline/README.md). Short version:
