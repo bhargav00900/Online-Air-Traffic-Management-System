@@ -93,6 +93,8 @@ class Database:
             # pool recycles connections before the pooler closes an idle session.
             # A suspended function can resume with idle connections already closed.
             kwargs["pool_pre_ping"] = VERCEL_RUNTIME
+            # Reuse the most recently active socket after a burst of concurrent requests.
+            kwargs["pool_use_lifo"] = VERCEL_RUNTIME
         self.engine = create_engine(uri, **kwargs)
         if uri.startswith("sqlite"):
 

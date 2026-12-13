@@ -10,7 +10,6 @@ from ..constants import FLIGHT_STATUSES, STATUS_LABELS
 from ..db import read_session, session_scope
 from ..models import Flight, ReportHistory, Runway
 from ..services.activity import log_activity
-from ..services.pdf import build_pdf
 from ..services.reports import PRESETS, build_report
 from ..utils import iso
 
@@ -54,6 +53,8 @@ def _filename(report: dict, extension: str) -> str:
 @bp.get("/reports/pdf")
 @login_required
 def pdf():
+    from ..services.pdf import build_pdf
+
     user = current_user()
     with session_scope() as db:
         report = build_report(db, request.args)

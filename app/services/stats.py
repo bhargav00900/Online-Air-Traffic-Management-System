@@ -19,7 +19,7 @@ from ..models import (
 )
 
 
-def dashboard_payload(db) -> dict:
+def dashboard_payload(db, *, include_api_details=True) -> dict:
     """Build everything the dashboard shows with as few queries as possible.
 
     The flight table is small, so it is loaded once and the status series, the
@@ -88,14 +88,16 @@ def dashboard_payload(db) -> dict:
         open_alerts,
         key=lambda a: (a.is_read, -a.created_at.timestamp()),
     )[:5]
-    recent_activity = db.query(ActivityLog).order_by(ActivityLog.created_at.desc()).limit(6).all()
-    active_notams = (
-        db.query(Notam)
-        .filter(Notam.is_active.is_(True))
-        .order_by(Notam.starts_at.desc())
-        .limit(3)
-        .all()
-    )
+    recent_activity, active_notams = [], []
+    if include_api_details:
+        recent_activity = db.query(ActivityLog).order_by(ActivityLog.created_at.desc()).limit(6).all()
+        active_notams = (
+            db.query(Notam)
+            .filter(Notam.is_active.is_(True))
+            .order_by(Notam.starts_at.desc())
+            .limit(3)
+            .all()
+        )
 
     flight_numbers = {f.id: f.flight_no for f in flights}
 

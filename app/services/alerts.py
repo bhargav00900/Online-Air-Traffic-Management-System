@@ -11,7 +11,7 @@ made the dashboard very slow on a remote database.
 
 from datetime import timedelta
 
-from sqlalchemy import func
+from sqlalchemy import func, select
 
 from ..models import ATCInstruction, Alert, Flight, Notam, Runway, WeatherRecord, utcnow
 
@@ -69,7 +69,12 @@ def scan(db) -> dict:
     keys: set[str] = set()
 
     flights = db.query(Flight).filter(Flight.archived.is_(False)).all()
-    runways = db.query(Runway).order_by(Runway.ident).all()
+    active_on_runway = (
+        select(func.count(Flight.id))
+        .where(Flight.runway_id == Runway.id, Flight.status.in_(["boarding", "taxiing", "landing", "approaching"]))
+        .scalar_subquery()
+    )
+    runways = db.query(Runway, active_on_runway).order_by(Runway.ident).all()
     store = _AlertStore(db)
 
     for flight in flights:
@@ -123,7 +128,7 @@ def scan(db) -> dict:
                 flight_id=flight.id,
             )
 
-    for runway in runways:
+    for runway, active in runways:
         if runway.status == "closed":
             key = f"runway-closed:{runway.id}"
             keys.add(key)
@@ -145,21 +150,6 @@ def scan(db) -> dict:
                 message="Capacity is reduced while the maintenance window is open.",
             )
 
-    # Conflicting runway allocations (should never pass the allocation guard).
-    busy = {
-        runway_id: count
-        for runway_id, count in (
-            db.query(Flight.runway_id, func.count(Flight.id))
-            .filter(
-                Flight.runway_id.isnot(None),
-                Flight.status.in_(["boarding", "taxiing", "landing", "approaching"]),
-            )
-            .group_by(Flight.runway_id)
-            .all()
-        )
-    }
-    for runway in runways:
-        active = busy.get(runway.id, 0)
         if active > 1:
             key = f"runway-conflict:{runway.id}"
             keys.add(key)

@@ -54,7 +54,7 @@ def index():
     # One payload for both the template and the chart data. Building it twice
     # used to double every query on the slowest page.
     with read_session() as db:
-        view = dashboard_payload(db)
+        view = dashboard_payload(db, include_api_details=False)
     return render_template(
         "pages/dashboard.html",
         data=view,

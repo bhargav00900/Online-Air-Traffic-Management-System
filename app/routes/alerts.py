@@ -1,7 +1,7 @@
 """Centralised alert and conflict monitoring."""
 
 from flask import Blueprint, jsonify, render_template, request
-from sqlalchemy import case, func
+from sqlalchemy import case, func, select
 
 from ..auth import current_user, login_required
 from ..config import VERCEL_RUNTIME
@@ -15,13 +15,6 @@ from ..services.monitor import run_scan
 from ..utils import as_int
 
 bp = Blueprint("alerts", __name__)
-
-
-def _flight_numbers(db, alerts) -> dict:
-    ids = {a.flight_id for a in alerts if a.flight_id}
-    if not ids:
-        return {}
-    return {f.id: f.flight_no for f in db.query(Flight).filter(Flight.id.in_(ids)).all()}
 
 
 @bp.get("/alerts")
@@ -38,7 +31,6 @@ def index():
             query = query.filter(Alert.status == status)
         alerts = query.order_by(Alert.created_at.desc()).limit(120).all()
         alerts.sort(key=lambda a: (SEVERITY_ORDER.get(a.severity, 3), -a.created_at.timestamp()))
-        numbers = _flight_numbers(db, alerts)
         # One query for every counter in the summary bar.
         open_case = Alert.status == "open"
         row = db.query(
@@ -60,7 +52,6 @@ def index():
     return render_template(
         "pages/alerts.html",
         alerts=alerts,
-        flight_numbers=numbers,
         counts=counts,
         scan_summary=scan_summary,
         filters={"severity": severity, "status": status},
@@ -77,18 +68,21 @@ def api_list():
     severity = request.args.get("severity", "")
     limit = as_int(request.args.get("limit"), 20, 1, 100)
     with read_session() as db:
-        query = db.query(Alert)
+        unread = (
+            select(func.count(Alert.id)).where(Alert.is_read.is_(False), Alert.status == "open")
+            .correlate(None).scalar_subquery()
+        )
+        query = db.query(Alert, Flight.flight_no, unread).outerjoin(Flight, Flight.id == Alert.flight_id)
         if status in {"open", "resolved"}:
             query = query.filter(Alert.status == status)
         if severity in {"info", "warning", "critical"}:
             query = query.filter(Alert.severity == severity)
         alerts = query.order_by(Alert.created_at.desc()).limit(limit).all()
-        numbers = _flight_numbers(db, alerts)
         return jsonify(
             {
                 "ok": True,
-                "alerts": [serialise_alert(a, numbers.get(a.flight_id)) for a in alerts],
-                "unread": unread_count(db),
+                "alerts": [serialise_alert(alert, flight_no) for alert, flight_no, _ in alerts],
+                "unread": alerts[0][2] if alerts else unread_count(db),
             }
         )
 

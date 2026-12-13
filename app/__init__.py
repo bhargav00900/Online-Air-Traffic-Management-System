@@ -21,6 +21,12 @@ from .models import utcnow
 class OatmsSessionInterface(SecureCookieSessionInterface):
     """Emit per-session cookie expiry without mutating app config."""
 
+    def save_session(self, app, session, response):
+        # Public assets must never refresh or deliver a user's signed cookie.
+        if request.endpoint == "static" and response.status_code in {200, 206, 304}:
+            return
+        super().save_session(app, session, response)
+
     def get_expiration_time(self, app, session):
         if not session.permanent:
             return None
@@ -199,6 +205,8 @@ def _register_hooks(app: Flask) -> None:
 
     @app.before_request
     def _before():
+        if request.endpoint == "static":
+            return
         session.permanent = True
         refresh_supabase_session()
         current_user()
@@ -219,8 +227,10 @@ def _register_hooks(app: Flask) -> None:
             "style-src 'self' 'unsafe-inline'; script-src 'self'; "
             "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
         )
-        if request.path.startswith("/api/") or request.path.startswith("/static/"):
-            response.headers.setdefault("Cache-Control", "no-store" if request.path.startswith("/api/") else "public, max-age=3600")
+        if request.endpoint == "static" and response.status_code in {200, 206, 304}:
+            response.headers["Cache-Control"] = "public, max-age=3600"
+        else:
+            response.headers["Cache-Control"] = "private, no-store"
         return response
 
     @app.context_processor
