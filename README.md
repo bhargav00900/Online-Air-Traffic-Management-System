@@ -15,10 +15,10 @@ advisories, alert monitoring, PDF reports and an audit trail.
 
 | Item | Value |
 |---|---|
-| Public URL | **Not deployed yet** — see [Deployment](#7-deployment-supabase--render) |
-| Repository | Local Git repository (see [Git](#git)) |
+| Public URL | **[Open the live OATMS demo](https://online-air-traffic-management-syste.vercel.app/)** — see [Deployment](#7-deployment-supabase--render) |
+| Repository | [GitHub repository](https://github.com/bhargav00900/Online-Air-Traffic-Management-System) |
 | Cloud database | Supabase PostgreSQL (schema ready in `supabase/migrations/`) |
-| Hosting | Render (configuration ready in `render.yaml`) |
+| Hosting | Vercel (current deployment); Render configuration available in `render.yaml` |
 
 Deployment needs accounts that only the project owner can create (Supabase, GitHub, Render).
 Section 7 gives the exact steps.
